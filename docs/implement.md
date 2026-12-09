@@ -1,5 +1,40 @@
 # Implementation handoff
 
+## Prompt to copy
+
+Replace `both` with `e-ink` or `ad-skipping` if you only want one feature. This prompt asks the agent to produce an APK on your machine.
+
+```text
+Build me a Pocket Casts Android APK with both patch series from
+https://github.com/pupontech/pocket-casts-patches.
+
+Clone that repository and Automattic/pocket-casts-android side by side. In the
+Android checkout, start a clean branch at the exact commit in UPSTREAM_BASE.
+Run the patch repo's apply.sh with my choice. Use Git Bash on Windows. For both
+series, apply E-Ink first and ad skipping second. If a patch conflicts, show me
+the conflict and the base you used. Keep the checkout and patch history intact.
+
+If I ask for a change, implement it in the Android checkout on the branch
+that owns the feature. Use docs/implement.md in the patch repository to find
+the code and verification steps. Keep the two series independently applicable.
+
+Use the upstream Android Studio and SDK setup and the repository's Gradle
+wrapper. Run spotlessCheck. If ad skipping is included, run
+./gradlew :modules:services:repositories:testDebugUnitTest --tests '*adskipping*' --tests '*EpisodeDownloaderTest'
+Build with :app:assembleDebugProd and the default model flags unless I provide
+the weights for Hybrid Fast. Use gradlew.bat and double quotes around the test
+patterns in a Windows command shell.
+
+Keep the upstream email/password sign-in and production sync configuration.
+The build should use debugProd and its separate .debug package. Leave Google
+sign-in unconfigured. I will enter my Pocket Casts password on the phone.
+
+Find the APK under app/build/outputs/apk/debugProd. Check its package ID and
+verify its APK signature with the Android SDK's apksigner. Give me the absolute
+APK path, the upstream commit, the patches applied, and the test results. If
+you cannot verify account sync on a handset, say so in the handoff.
+```
+
 ## 1. Reproduce the feature you are changing
 
 Read [UPSTREAM_BASE](../UPSTREAM_BASE) and [the apply instructions](../README.md#apply-the-patches). Create a clean Android worktree on that commit. Apply only the series you need for a feature change, then apply both in a separate worktree for the integration check. Record the base SHA and the applied commits before editing.
@@ -39,7 +74,7 @@ Run `apply.sh` on separate clean worktrees with `e-ink`, `ad-skipping`, and `bot
   :app:compileDebugProdKotlin :automotive:compileDebugProdKotlin \
   :wear:compileDebugProdKotlin :tv:compileDebugProdKotlin
 
-./gradlew :modules:services:repositories:testDebugProdUnitTest \
+./gradlew :modules:services:repositories:testDebugUnitTest \
   --tests '*adskipping*' --tests '*EpisodeDownloaderTest'
 
 ./gradlew :app:assembleDebugProd
@@ -47,6 +82,6 @@ Run `apply.sh` on separate clean worktrees with `e-ink`, `ad-skipping`, and `bot
 
 When model assets are available, repeat the focused tests with `-PsponsorHybridFast=true` and report which model parity tests actually ran. Use `aggregatedLintRelease` if the target merge requires lint across modules.
 
-For a handset check, choose one processed episode and one episode missing from MinusPod. Stream both, then download both. Confirm the first uses the cut audio online and offline, and the second uses the publisher path. Interrupt an active MinusPod stream to check the one-time publisher retry. Reopen the app offline to verify the completed download retains its source. Confirm an old publisher download and an ordinary theme still behave as they did before the change.
+For a handset check, sign in through the email form and confirm a followed podcast or Up Next item appears from an existing Pocket Casts account. Then choose one processed episode and one episode missing from MinusPod. Stream both, then download both. Confirm the first uses the cut audio online and offline, and the second uses the publisher path. Interrupt an active MinusPod stream to check the one-time publisher retry. Reopen the app offline to verify the completed download retains its source. Confirm an old publisher download and an ordinary theme still behave as they did before the change.
 
 Report the upstream base, series replay results, builds and tests actually run, and any handset paths still unverified. Include the public patch commit or tag so the next person can reproduce the same source.

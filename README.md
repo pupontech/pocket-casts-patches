@@ -2,6 +2,8 @@
 
 Apply an E-Ink theme, local ad skipping, or both to a clean Pocket Casts Android checkout. The ad-skipping series also supports using processed MinusPod audio in the original episode entry.
 
+This is an unofficial patch set. I vibe-coded all the changes in it with AI coding agents. The patches are here so you can read the changes, apply the ones you want, and build your own APK.
+
 | Series | What it changes |
 | --- | --- |
 | [E-Ink](patches/e-ink) | Adds a grayscale theme, contrast overrides for player controls, and a script to regenerate the palette hooks after upstream theme changes. Adds no dependency. |
@@ -21,16 +23,28 @@ bash ../pocket-casts-patches/apply.sh both
 
 Pass `e-ink` or `ad-skipping` to apply one series. Start each selection from the pinned base in [UPSTREAM_BASE](UPSTREAM_BASE). If Git stops on a conflict, inspect it with `git status` and `git am --show-current-patch=diff`. Run `git am --abort` to return to the start of that apply.
 
-## Build
+## Build your own APK
 
-Set up the Android SDK and Gradle prerequisites from the [upstream build instructions](https://github.com/Automattic/pocket-casts-android/blob/b78c246fb2d0484b8aa0859cd98d508f41f9f91b/README.md#build-instructions). From the patched Android checkout, use the upstream debug build that points at production servers.
+Open the patched Android checkout in Android Studio and install the SDK components it requests. Use the project's Gradle wrapper to build `debugProd`, the variant that connects to Pocket Casts' production servers. [Upstream Android build instructions](https://github.com/Automattic/pocket-casts-android/blob/b78c246fb2d0484b8aa0859cd98d508f41f9f91b/README.md#build-instructions)
 
 ```bash
 ./gradlew :app:assembleDebugProd
 ```
 
-Use `gradlew.bat` in a Windows command shell. Ad-skipping builds work with the default Gradle flags and no separately staged model weights. See [playback and models](docs/playback-and-models.md) for Hybrid Fast assets, setup, and benchmark figures.
+In Windows PowerShell, run `.\gradlew.bat :app:assembleDebugProd`. Find the APK in `app/build/outputs/apk/debugProd/`, normally as `app-debugProd.apk`. If the filename differs, check `output-metadata.json` in the same directory. Copy the APK to your phone and open it to install. The debug package can sit alongside the Play Store app and has its own app storage. To update your own build in place, keep the same signing key.
 
-Use the [implementation handoff](docs/implement.md) to port these changes to a newer upstream commit or modify a feature. The [change log](CHANGELOG.md) records the current patch series and what was verified.
+Start with the default flags. They need no separately staged model weights. For a Hybrid Fast build, follow the [model setup and build commands](docs/playback-and-models.md#build-hybrid-fast).
 
-The patches are derived from the [Pocket Casts Android fork](https://github.com/pupontech/pocket-casts-android). Pocket Casts Android source changes retain the [Mozilla Public License 2.0](LICENSE.md). Model licenses are recorded in the patched app's `modules/services/repositories/src/main/assets/licenses/`.
+## Sign in and sync
+
+Open **Profile → Sign In** and use your Pocket Casts email address and password. After you sign in, the `debugProd` build uses Pocket Casts' production servers for the normal account sync, including followed podcasts, Up Next, and playback progress. [What Pocket Casts syncs](https://support.pocketcasts.com/knowledge-base/pocket-casts-sync/)
+
+The default self-built APK has no Google sign-in client ID, so **Continue with Google** is unavailable. A Gmail address can still be used in the email form with your Pocket Casts password.
+
+## Give this to a coding agent
+
+Copy the [build prompt](docs/implement.md#prompt-to-copy) into your agent and choose which patches you want. The same guide covers porting to a newer upstream commit and changing a feature. See the [change log](CHANGELOG.md) for what was verified.
+
+## License
+
+The Android patches use the same [Mozilla Public License 2.0](LICENSE.md) as the official Pocket Casts Android source. Model licenses are recorded separately in the patched app's `modules/services/repositories/src/main/assets/licenses/`. [Official Pocket Casts Android license](https://github.com/Automattic/pocket-casts-android/blob/main/LICENSE.md)
