@@ -1,0 +1,2770 @@
+From a67342d30e8f2e6bfaaef0003f7480e331e5cf0c Mon Sep 17 00:00:00 2001
+From: pupontech <50319932+pupontech@users.noreply.github.com>
+Date: Tue, 8 Dec 2026 21:39:00 +0200
+Subject: [PATCH] Add a standalone E-Ink theme
+
+---
+ .../pocketcasts/ui/MainActivity.kt            |   2 +-
+ .../player/view/ChapterProgressBar.kt         |   1 +
+ .../player/view/PlayerContainerFragment.kt    |   1 +
+ .../player/view/ShelfBottomSheet.kt           |  10 +-
+ .../pocketcasts/player/view/ShelfFragment.kt  |   3 +-
+ .../pocketcasts/player/view/SleepPage.kt      |  29 +-
+ .../player/view/nowplaying/PlayerControls.kt  |  28 +-
+ .../player/view/shelf/PlayerShelf.kt          |  27 +-
+ .../player/view/shelf/ShelfItemRow.kt         |   2 +-
+ .../player/view/EInkSleepTimerIconTest.kt     | 140 ++++++
+ .../profile/winback/WinbackOfferPage.kt       |   2 +-
+ .../pocketcasts/compose/ColorsEInk.kt         | 114 +++++
+ .../shiftyjelly/pocketcasts/compose/Theme.kt  |  39 +-
+ .../compose/bars/ThemedTopAppBar.kt           |  52 +-
+ .../components/AnimatedPlayPauseButton.kt     |  27 +-
+ .../compose/components/SparkleImage.kt        |   2 +-
+ .../src/main/res/drawable/ic_theme_eink.xml   |  46 ++
+ .../src/main/res/values/strings_eink.xml      |   4 +
+ .../preferences/model/ThemeSetting.kt         |   5 +
+ .../shiftyjelly/pocketcasts/ui/theme/Theme.kt |  17 +-
+ .../pocketcasts/ui/theme/ThemeColor.kt        | 468 ++++++++++++++++++
+ .../ui/src/main/res/values/themes_eink.xml    | 120 +++++
+ scripts/themes/apply_eink_theme_colors.py     | 123 +++++
+ 23 files changed, 1198 insertions(+), 64 deletions(-)
+ create mode 100644 modules/features/player/src/test/java/au/com/shiftyjelly/pocketcasts/player/view/EInkSleepTimerIconTest.kt
+ create mode 100644 modules/services/compose/src/main/java/au/com/shiftyjelly/pocketcasts/compose/ColorsEInk.kt
+ create mode 100644 modules/services/images/src/main/res/drawable/ic_theme_eink.xml
+ create mode 100644 modules/services/localization/src/main/res/values/strings_eink.xml
+ create mode 100644 modules/services/ui/src/main/res/values/themes_eink.xml
+ create mode 100644 scripts/themes/apply_eink_theme_colors.py
+
+diff --git a/app/src/main/java/au/com/shiftyjelly/pocketcasts/ui/MainActivity.kt b/app/src/main/java/au/com/shiftyjelly/pocketcasts/ui/MainActivity.kt
+index 7ebf24deb52f50eb756c4e7ecb12b17fc0ef20c5..8e2602f31d135d269cb7135ba0a4e0279d688854 100644
+--- a/app/src/main/java/au/com/shiftyjelly/pocketcasts/ui/MainActivity.kt
++++ b/app/src/main/java/au/com/shiftyjelly/pocketcasts/ui/MainActivity.kt
+@@ -1044,7 +1044,7 @@ class MainActivity :
+     override fun updateStatusBar() {
+         val topFragment = supportFragmentManager.fragments.lastOrNull()
+         val color = if (binding.playerBottomSheet.isPlayerOpen) {
+-            StatusBarIconColor.Light
++            if (theme.activeTheme.isEInk) StatusBarIconColor.Dark else StatusBarIconColor.Light
+         } else if (topFragment is BaseFragment) {
+             topFragment.statusBarIconColor
+         } else {
+diff --git a/modules/features/player/src/main/java/au/com/shiftyjelly/pocketcasts/player/view/ChapterProgressBar.kt b/modules/features/player/src/main/java/au/com/shiftyjelly/pocketcasts/player/view/ChapterProgressBar.kt
+index bc673bcb6e4f6a6ddf44d42925debd3ab476b148..2910f7ba7b94afe5b2023340ee4cf7385a798060 100644
+--- a/modules/features/player/src/main/java/au/com/shiftyjelly/pocketcasts/player/view/ChapterProgressBar.kt
++++ b/modules/features/player/src/main/java/au/com/shiftyjelly/pocketcasts/player/view/ChapterProgressBar.kt
+@@ -37,6 +37,7 @@ class ChapterProgressBar @JvmOverloads constructor(
+             field = value
+             backgroundPaint.color = when {
+                 field.darkTheme -> ThemeColor.playerContrast06(field)
++                field == Theme.ThemeType.E_INK -> ThemeColor.playerContrast06(field)
+                 field == Theme.ThemeType.LIGHT_CONTRAST -> ThemeColor.primaryUi05(field)
+                 else -> ThemeColor.primaryUi04(field)
+             }
+diff --git a/modules/features/player/src/main/java/au/com/shiftyjelly/pocketcasts/player/view/PlayerContainerFragment.kt b/modules/features/player/src/main/java/au/com/shiftyjelly/pocketcasts/player/view/PlayerContainerFragment.kt
+index 7add5cc3357a7012a790077ae1091644379f5f32..2e348edd472e65ad5b25e8067a71d03078b04aad 100644
+--- a/modules/features/player/src/main/java/au/com/shiftyjelly/pocketcasts/player/view/PlayerContainerFragment.kt
++++ b/modules/features/player/src/main/java/au/com/shiftyjelly/pocketcasts/player/view/PlayerContainerFragment.kt
+@@ -245,6 +245,7 @@ class PlayerContainerFragment :
+             val upNextDrawable: Drawable? = AppCompatResources.getDrawable(binding.upNextButton.context, drawableId)
+             binding.upNextButton.setImageDrawable(upNextDrawable)
+             binding.countText.text = if (upNextCount == 0) "" else upNextCount.coerceAtMost(Settings.UP_NEXT_BADGE_MAX_COUNT).toString()
++            binding.countText.setTextColor(if (theme.activeTheme.isEInk) android.graphics.Color.WHITE else android.graphics.Color.BLACK)
+ 
+             binding.upNextButton.setOnClickListener {
+                 openUpNext(UpNextSource.PLAYER)
+diff --git a/modules/features/player/src/main/java/au/com/shiftyjelly/pocketcasts/player/view/ShelfBottomSheet.kt b/modules/features/player/src/main/java/au/com/shiftyjelly/pocketcasts/player/view/ShelfBottomSheet.kt
+index cff4e53389239001f8070189098ca657810a6574..d5f74442b165386a34f3be15cf5863b6518bfefe 100644
+--- a/modules/features/player/src/main/java/au/com/shiftyjelly/pocketcasts/player/view/ShelfBottomSheet.kt
++++ b/modules/features/player/src/main/java/au/com/shiftyjelly/pocketcasts/player/view/ShelfBottomSheet.kt
+@@ -34,7 +34,8 @@ class ShelfBottomSheet : BaseDialogFragment() {
+     private val episodeId: String
+         get() = requireArguments().requireString(ARG_EPISODE_ID)
+ 
+-    override val statusBarIconColor: StatusBarIconColor = StatusBarIconColor.Light
++    override val statusBarIconColor: StatusBarIconColor
++        get() = if (theme.activeTheme.isEInk) StatusBarIconColor.Dark else StatusBarIconColor.Light
+ 
+     private val playerViewModel: PlayerViewModel by activityViewModels()
+     private val shelfSharedViewModel: ShelfSharedViewModel by activityViewModels()
+@@ -54,12 +55,13 @@ class ShelfBottomSheet : BaseDialogFragment() {
+         container: ViewGroup?,
+         savedInstanceState: Bundle?,
+     ) = contentWithoutConsumedInsets {
+-        // set the initial background color to black to stop the dialog from flashing white
+-        setDialogTint(Color.BLACK)
++        val isEInk = theme.activeTheme.isEInk
++        // set the initial background color to avoid flashing the wrong tone
++        setDialogTint(if (isEInk) Color.WHITE else Color.BLACK)
+         playerViewModel.playingEpisodeLive.observe(viewLifecycleOwner) { (_, backgroundColor) ->
+             setDialogTint(backgroundColor)
+         }
+-        AppTheme(Theme.ThemeType.DARK) {
++        AppTheme(if (isEInk) Theme.ThemeType.E_INK else Theme.ThemeType.DARK) {
+             ShelfBottomSheetPage(
+                 shelfViewModel = shelfViewModel,
+                 shelfSharedViewModel = shelfSharedViewModel,
+diff --git a/modules/features/player/src/main/java/au/com/shiftyjelly/pocketcasts/player/view/ShelfFragment.kt b/modules/features/player/src/main/java/au/com/shiftyjelly/pocketcasts/player/view/ShelfFragment.kt
+index e40a4ec76650ae1d1bf6ed41d8984352d4f4d879..96d3e8b8debb32d56c73dad3edcccbdce5ba3041 100644
+--- a/modules/features/player/src/main/java/au/com/shiftyjelly/pocketcasts/player/view/ShelfFragment.kt
++++ b/modules/features/player/src/main/java/au/com/shiftyjelly/pocketcasts/player/view/ShelfFragment.kt
+@@ -41,7 +41,8 @@ class ShelfFragment : BaseFragment() {
+         container: ViewGroup?,
+         savedInstanceState: Bundle?,
+     ) = contentWithoutConsumedInsets {
+-        AppTheme(Theme.ThemeType.DARK) {
++        val shelfTheme = if (theme.activeTheme.isEInk) Theme.ThemeType.E_INK else Theme.ThemeType.DARK
++        AppTheme(shelfTheme) {
+             ShelfRearrangeActionsPage(
+                 theme = theme,
+                 shelfViewModel = shelfViewModel,
+diff --git a/modules/features/player/src/main/java/au/com/shiftyjelly/pocketcasts/player/view/SleepPage.kt b/modules/features/player/src/main/java/au/com/shiftyjelly/pocketcasts/player/view/SleepPage.kt
+index ee26ec6019d1f6beceabc5b8e41655632467220c..a240caf21f87bc8d8e1dc6ead019f95646c2e7ab 100644
+--- a/modules/features/player/src/main/java/au/com/shiftyjelly/pocketcasts/player/view/SleepPage.kt
++++ b/modules/features/player/src/main/java/au/com/shiftyjelly/pocketcasts/player/view/SleepPage.kt
+@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.padding
+ import androidx.compose.foundation.layout.size
+ import androidx.compose.material.ButtonDefaults
+ import androidx.compose.material.Icon
++import androidx.compose.material.MaterialTheme
+ import androidx.compose.material.ripple
+ import androidx.compose.runtime.Composable
+ import androidx.compose.runtime.getValue
+@@ -44,6 +45,7 @@ import au.com.shiftyjelly.pocketcasts.compose.components.NumberStepper
+ import au.com.shiftyjelly.pocketcasts.compose.components.TextH10
+ import au.com.shiftyjelly.pocketcasts.compose.components.TextH30
+ import au.com.shiftyjelly.pocketcasts.compose.components.TextP40
++import au.com.shiftyjelly.pocketcasts.compose.theme
+ import au.com.shiftyjelly.pocketcasts.player.R
+ import au.com.shiftyjelly.pocketcasts.ui.theme.Theme
+ import com.airbnb.lottie.LottieDrawable
+@@ -53,7 +55,6 @@ import com.airbnb.lottie.compose.LottieConstants
+ import com.airbnb.lottie.compose.animateLottieCompositionAsState
+ import com.airbnb.lottie.compose.rememberLottieComposition
+ import com.airbnb.lottie.model.KeyPath
+-import kotlin.math.floor
+ import au.com.shiftyjelly.pocketcasts.images.R as IR
+ import au.com.shiftyjelly.pocketcasts.localization.R as LR
+ 
+@@ -259,11 +260,29 @@ private fun SleepSeparator(colors: SleepColors) {
+ }
+ 
+ @Composable
+-private fun SleepAnimation(colors: SleepColors) {
++internal fun SleepAnimation(
++    colors: SleepColors,
++    onAnimationFrame: ((Float) -> Unit)? = null,
++) {
++    val isEInk = MaterialTheme.theme.isEInk
++    val context = LocalContext.current
++    val animationsEnabled = remember(context) {
++        Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) != 0f
++    }
++    if (isEInk || !animationsEnabled) {
++        Icon(
++            painter = painterResource(id = IR.drawable.ic_sleep),
++            contentDescription = stringResource(LR.string.player_sleep_timer),
++            tint = colors.highlight,
++            modifier = Modifier
++                .padding(top = 32.dp)
++                .size(72.dp),
++        )
++        return
++    }
+     val composition by rememberLottieComposition(LottieCompositionSpec.RawRes(R.raw.sleep_button))
+     val progress by animateLottieCompositionAsState(composition, iterations = LottieConstants.IterateForever)
+-    val context = LocalContext.current
+-    val animationsEnabled = remember(context) { Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) != 0f }
++    onAnimationFrame?.invoke(progress)
+     val tint = colors.highlight.toArgb()
+     val drawable = remember(composition, tint) {
+         LottieDrawable().apply {
+@@ -279,7 +298,7 @@ private fun SleepAnimation(colors: SleepColors) {
+                 val width = drawable.intrinsicWidth
+                 val height = drawable.intrinsicHeight
+                 if (width <= 0 || height <= 0) return@drawBehind
+-                drawable.progress = if (animationsEnabled) progress else composition?.let { it.getProgressForFrame(floor(it.endFrame)) } ?: 0f
++                drawable.progress = progress
+                 drawable.setBounds(0, 0, width, height)
+                 val scale = maxOf(size.width / width, size.height / height)
+                 val canvas = drawContext.canvas.nativeCanvas
+diff --git a/modules/features/player/src/main/java/au/com/shiftyjelly/pocketcasts/player/view/nowplaying/PlayerControls.kt b/modules/features/player/src/main/java/au/com/shiftyjelly/pocketcasts/player/view/nowplaying/PlayerControls.kt
+index c8b3d9d6e5d61ea4ffc663846b7520ad6a791add..f7ac49647ef2b7b0800d4e1cfb06d04d97388c89 100644
+--- a/modules/features/player/src/main/java/au/com/shiftyjelly/pocketcasts/player/view/nowplaying/PlayerControls.kt
++++ b/modules/features/player/src/main/java/au/com/shiftyjelly/pocketcasts/player/view/nowplaying/PlayerControls.kt
+@@ -149,12 +149,18 @@ private fun SkipButton(
+         ),
+     )
+ 
++    val isEInk = MaterialTheme.theme.isEInk
++    val rippleConfig = if (isEInk) {
++        null
++    } else {
++        RippleConfiguration(
++            color = Color.White,
++            rippleAlpha = RippleDefaults.rippleAlpha(Color.White, true),
++        )
++    }
++
+     CompositionLocalProvider(
+-        LocalRippleConfiguration provides
+-            RippleConfiguration(
+-                color = Color.White,
+-                rippleAlpha = RippleDefaults.rippleAlpha(Color.White, true),
+-            ),
++        LocalRippleConfiguration provides rippleConfig,
+     ) {
+         Box(
+             modifier = modifier
+@@ -164,15 +170,19 @@ private fun SkipButton(
+                     role = Role.Button,
+                     onClick = {
+                         onClick()
+-                        coroutineScope.launch {
+-                            lottieAnimatable.animate(composition)
++                        if (!isEInk) {
++                            coroutineScope.launch {
++                                lottieAnimatable.animate(composition)
++                            }
+                         }
+                     },
+                     onLongClick = {
+                         onLongClick?.let {
+                             it.invoke()
+-                            coroutineScope.launch {
+-                                lottieAnimatable.animate(composition)
++                            if (!isEInk) {
++                                coroutineScope.launch {
++                                    lottieAnimatable.animate(composition)
++                                }
+                             }
+                         }
+                     },
+diff --git a/modules/features/player/src/main/java/au/com/shiftyjelly/pocketcasts/player/view/shelf/PlayerShelf.kt b/modules/features/player/src/main/java/au/com/shiftyjelly/pocketcasts/player/view/shelf/PlayerShelf.kt
+index 8bf21a818f887f074e189485173f96eb46be6b64..a02fdcac899dd9b640d7a1d7c26187ae058e6819 100644
+--- a/modules/features/player/src/main/java/au/com/shiftyjelly/pocketcasts/player/view/shelf/PlayerShelf.kt
++++ b/modules/features/player/src/main/java/au/com/shiftyjelly/pocketcasts/player/view/shelf/PlayerShelf.kt
+@@ -23,6 +23,8 @@ import androidx.compose.ui.draw.alpha
+ import androidx.compose.ui.graphics.toArgb
+ import androidx.compose.ui.res.painterResource
+ import androidx.compose.ui.res.stringResource
++import androidx.compose.ui.semantics.contentDescription
++import androidx.compose.ui.semantics.semantics
+ import androidx.compose.ui.text.TextStyle
+ import androidx.compose.ui.text.font.FontWeight
+ import androidx.compose.ui.text.style.LineBreak
+@@ -375,19 +377,38 @@ private fun EffectsButton(
+ }
+ 
+ @Composable
+-private fun SleepButton(
++internal fun SleepButton(
+     playerColors: PlayerColors,
+     onClick: () -> Unit,
+     isSleepRunning: Boolean = false,
++    onAnimationFrame: ((Float) -> Unit)? = null,
+ ) {
++    val isEInk = MaterialTheme.theme.isEInk
+     val sleepTint = if (isSleepRunning) playerColors.highlight01 else playerColors.contrast03
+     val alpha = if (isSleepRunning) 1f else AndroidColor.alpha(sleepTint.toArgb()) / 255f * 2f
++    val sleepDescription = stringResource(LR.string.player_sleep_timer)
++    if (isEInk) {
++        IconButton(
++            onClick = onClick,
++            modifier = Modifier.alpha(alpha),
++        ) {
++            Icon(
++                painter = painterResource(id = IR.drawable.ic_sleep),
++                contentDescription = sleepDescription,
++                tint = sleepTint,
++            )
++        }
++        return
++    }
+     val lottieComposition by rememberLottieComposition(LottieCompositionSpec.RawRes(R.raw.sleep_button))
+     val progress by animateLottieCompositionAsState(
+         lottieComposition,
+         iterations = LottieConstants.IterateForever,
+         isPlaying = isSleepRunning,
+     )
++    if (isSleepRunning && onAnimationFrame != null) {
++        onAnimationFrame(progress)
++    }
+     val dynamicProperties = rememberLottieDynamicProperties(
+         rememberLottieDynamicProperty(
+             property = LottieProperty.COLOR_FILTER,
+@@ -397,7 +418,9 @@ private fun SleepButton(
+     )
+     IconButton(
+         onClick = onClick,
+-        modifier = Modifier.alpha(alpha),
++        modifier = Modifier
++            .alpha(alpha)
++            .semantics { contentDescription = sleepDescription },
+     ) {
+         LottieAnimation(
+             composition = lottieComposition,
+diff --git a/modules/features/player/src/main/java/au/com/shiftyjelly/pocketcasts/player/view/shelf/ShelfItemRow.kt b/modules/features/player/src/main/java/au/com/shiftyjelly/pocketcasts/player/view/shelf/ShelfItemRow.kt
+index 8fb86d71bb0912bd0afd9a22fa6de50c0cfcd07a..f76b727db59b131475f4a23105033f2d06d922b7 100644
+--- a/modules/features/player/src/main/java/au/com/shiftyjelly/pocketcasts/player/view/shelf/ShelfItemRow.kt
++++ b/modules/features/player/src/main/java/au/com/shiftyjelly/pocketcasts/player/view/shelf/ShelfItemRow.kt
+@@ -77,7 +77,7 @@ fun ShelfItemRow(
+         item.iconId(episode)
+     }
+     CompositionLocalProvider(
+-        LocalRippleConfiguration provides if (isEditable) {
++        LocalRippleConfiguration provides if (isEditable || MaterialTheme.theme.isEInk) {
+             null
+         } else {
+             RippleConfiguration(
+diff --git a/modules/features/player/src/test/java/au/com/shiftyjelly/pocketcasts/player/view/EInkSleepTimerIconTest.kt b/modules/features/player/src/test/java/au/com/shiftyjelly/pocketcasts/player/view/EInkSleepTimerIconTest.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..3970e989a904c68eeacf8f5ef2edaad2ececd025
+--- /dev/null
++++ b/modules/features/player/src/test/java/au/com/shiftyjelly/pocketcasts/player/view/EInkSleepTimerIconTest.kt
+@@ -0,0 +1,140 @@
++package au.com.shiftyjelly.pocketcasts.player.view
++
++import androidx.compose.ui.graphics.Color
++import androidx.compose.ui.test.assertIsDisplayed
++import androidx.compose.ui.test.junit4.v2.createComposeRule
++import androidx.compose.ui.test.onNodeWithContentDescription
++import androidx.compose.ui.test.onNodeWithText
++import au.com.shiftyjelly.pocketcasts.compose.AppTheme
++import au.com.shiftyjelly.pocketcasts.compose.PlayerColors
++import au.com.shiftyjelly.pocketcasts.compose.PodcastColors
++import au.com.shiftyjelly.pocketcasts.player.view.shelf.SleepButton
++import au.com.shiftyjelly.pocketcasts.ui.theme.Theme
++import org.junit.Assert.assertEquals
++import org.junit.Assert.assertTrue
++import org.junit.Rule
++import org.junit.Test
++import org.junit.runner.RunWith
++import org.robolectric.RobolectricTestRunner
++
++@RunWith(RobolectricTestRunner::class)
++class EInkSleepTimerIconTest {
++    @get:Rule
++    val composeTestRule = createComposeRule()
++
++    private val noopListener = object : SleepListener {
++        override fun onMinutesClick(mins: Int) = Unit
++        override fun onCustomClick() = Unit
++        override fun onCustomMinusClick() = Unit
++        override fun onCustomPlusClick() = Unit
++        override fun onEndOfEpisodeClick() = Unit
++        override fun onEndOfEpisodeMinusClick() = Unit
++        override fun onEndOfEpisodePlusClick() = Unit
++        override fun onEndOfChapterClick() = Unit
++        override fun onEndOfChapterMinusClick() = Unit
++        override fun onEndOfChapterPlusClick() = Unit
++        override fun onAddMinutesClick(mins: Int) = Unit
++        override fun onExtendEndOfChapterClick() = Unit
++        override fun onExtendEndOfEpisodeClick() = Unit
++        override fun onCancelClick() = Unit
++        override fun onSettingsClick() = Unit
++    }
++
++    @Test
++    fun `eink shelf sleep button triggers zero animation callbacks over 30 seconds while preserving accessibility`() {
++        var animationCallbacks = 0
++        composeTestRule.mainClock.autoAdvance = false
++        composeTestRule.setContent {
++            AppTheme(Theme.ThemeType.E_INK) {
++                SleepButton(
++                    playerColors = PlayerColors(Theme.ThemeType.E_INK, PodcastColors.ForUserEpisode),
++                    onClick = {},
++                    isSleepRunning = true,
++                    onAnimationFrame = { animationCallbacks++ },
++                )
++            }
++        }
++
++        composeTestRule.mainClock.advanceTimeBy(30_000L)
++        composeTestRule.waitForIdle()
++
++        assertEquals(0, animationCallbacks)
++        composeTestRule.onNodeWithContentDescription("Sleep timer").assertIsDisplayed()
++    }
++
++    @Test
++    fun `color theme shelf sleep button animates normally when sleep timer is running`() {
++        var animationCallbacks = 0
++        composeTestRule.mainClock.autoAdvance = false
++        composeTestRule.setContent {
++            AppTheme(Theme.ThemeType.DARK) {
++                SleepButton(
++                    playerColors = PlayerColors(Theme.ThemeType.DARK, PodcastColors.ForUserEpisode),
++                    onClick = {},
++                    isSleepRunning = true,
++                    onAnimationFrame = { animationCallbacks++ },
++                )
++            }
++        }
++
++        composeTestRule.mainClock.advanceTimeBy(1_000L)
++        composeTestRule.waitForIdle()
++
++        assertTrue("Expected color theme sleep button to run animation", animationCallbacks > 0)
++        composeTestRule.onNodeWithContentDescription("Sleep timer").assertIsDisplayed()
++    }
++
++    @Test
++    fun `eink sleep sheet triggers zero animation callbacks over 30 seconds while preserving countdown and accessibility`() {
++        var animationCallbacks = 0
++        val colors = SleepColors(
++            contrast01 = Color.Black,
++            contrast05 = Color.Gray,
++            highlight = Color.Black,
++        )
++        composeTestRule.mainClock.autoAdvance = false
++        composeTestRule.setContent {
++            AppTheme(Theme.ThemeType.E_INK) {
++                SleepAnimation(
++                    colors = colors,
++                    onAnimationFrame = { animationCallbacks++ },
++                )
++                SleepPage(
++                    state = SleepState.RunningTime(timeLeftText = "14:59", hasChapters = true),
++                    colors = colors,
++                    listener = noopListener,
++                )
++            }
++        }
++
++        composeTestRule.mainClock.advanceTimeBy(30_000L)
++        composeTestRule.waitForIdle()
++
++        assertEquals(0, animationCallbacks)
++        composeTestRule.onNodeWithText("14:59").assertIsDisplayed()
++    }
++
++    @Test
++    fun `color theme sleep sheet animates normally`() {
++        var animationCallbacks = 0
++        val colors = SleepColors(
++            contrast01 = Color.White,
++            contrast05 = Color.Gray,
++            highlight = Color.Cyan,
++        )
++        composeTestRule.mainClock.autoAdvance = false
++        composeTestRule.setContent {
++            AppTheme(Theme.ThemeType.DARK) {
++                SleepAnimation(
++                    colors = colors,
++                    onAnimationFrame = { animationCallbacks++ },
++                )
++            }
++        }
++
++        composeTestRule.mainClock.advanceTimeBy(1_000L)
++        composeTestRule.waitForIdle()
++
++        assertTrue("Expected color theme sleep sheet to run animation", animationCallbacks > 0)
++    }
++}
+diff --git a/modules/features/profile/src/main/java/au/com/shiftyjelly/pocketcasts/profile/winback/WinbackOfferPage.kt b/modules/features/profile/src/main/java/au/com/shiftyjelly/pocketcasts/profile/winback/WinbackOfferPage.kt
+index 07b2f4eefd07a5194637f77b0fd1bed41601f7c2..8e12c07aa1014925988915f8683ab1f2d6bf572a 100644
+--- a/modules/features/profile/src/main/java/au/com/shiftyjelly/pocketcasts/profile/winback/WinbackOfferPage.kt
++++ b/modules/features/profile/src/main/java/au/com/shiftyjelly/pocketcasts/profile/winback/WinbackOfferPage.kt
+@@ -221,7 +221,7 @@ private val ThemeType.heartColors
+         ThemeType.CLASSIC_LIGHT, ThemeType.ROSE -> redHeart
+         ThemeType.INDIGO -> indigoHeart
+         ThemeType.DARK_CONTRAST -> grayHeart
+-        ThemeType.LIGHT_CONTRAST -> blackHeart
++        ThemeType.LIGHT_CONTRAST, ThemeType.E_INK -> blackHeart
+     }
+ 
+ private val blackHeart = Color.Black to Color(0xFF6B7273)
+diff --git a/modules/services/compose/src/main/java/au/com/shiftyjelly/pocketcasts/compose/ColorsEInk.kt b/modules/services/compose/src/main/java/au/com/shiftyjelly/pocketcasts/compose/ColorsEInk.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..4e38098a618fbc3be22d20938284c1d56a8c46aa
+--- /dev/null
++++ b/modules/services/compose/src/main/java/au/com/shiftyjelly/pocketcasts/compose/ColorsEInk.kt
+@@ -0,0 +1,114 @@
++package au.com.shiftyjelly.pocketcasts.compose
++
++import androidx.compose.ui.graphics.Color
++
++/** High-contrast binary E-Ink palette: pure white surfaces, solid black ink/borders, zero translucent grays. */
++val ThemeEInkColors = ThemeColors(
++    primaryUi01 = Color(0xFFFFFFFF),
++    primaryUi01Active = Color(0xFFE6E6E6),
++    primaryUi02 = Color(0xFFFFFFFF),
++    primaryUi02Selected = Color(0xFFE6E6E6),
++    primaryUi02Active = Color(0xFFE6E6E6),
++    primaryUi03 = Color(0xFFFFFFFF),
++    primaryUi04 = Color(0xFFFFFFFF),
++    primaryUi05 = Color(0xFF000000),
++    primaryUi05Selected = Color(0xFF000000),
++    primaryUi06 = Color(0xFFFFFFFF),
++    primaryIcon01 = Color(0xFF000000),
++    primaryIcon01Active = Color(0xFF000000),
++    primaryIcon02 = Color(0xFF222222),
++    primaryIcon02Selected = Color(0xFF000000),
++    primaryIcon02Active = Color(0xFF000000),
++    primaryIcon03 = Color(0xFF222222),
++    primaryIcon03Active = Color(0xFF000000),
++    primaryText01 = Color(0xFF000000),
++    primaryText02 = Color(0xFF222222),
++    primaryText02Selected = Color(0xFF000000),
++    primaryField01 = Color(0xFFFFFFFF),
++    primaryField01Active = Color(0xFFE6E6E6),
++    primaryField02 = Color(0xFFFFFFFF),
++    primaryField02Active = Color(0xFFFFFFFF),
++    primaryField03 = Color(0xFF000000),
++    primaryField03Active = Color(0xFF000000),
++    primaryInteractive01 = Color(0xFF000000),
++    primaryInteractive01Hover = Color(0xFF000000),
++    primaryInteractive01Active = Color(0xFF000000),
++    primaryInteractive01Disabled = Color(0xFF888888),
++    primaryInteractive02 = Color(0xFFFFFFFF),
++    primaryInteractive02Hover = Color(0xFFE6E6E6),
++    primaryInteractive02Active = Color(0xFFE6E6E6),
++    primaryInteractive03 = Color(0xFF000000),
++    secondaryUi01 = Color(0xFFFFFFFF),
++    secondaryUi02 = Color(0xFF000000),
++    secondaryIcon01 = Color(0xFF000000),
++    secondaryIcon02 = Color(0xFF000000),
++    secondaryText01 = Color(0xFF000000),
++    secondaryText02 = Color(0xFF222222),
++    secondaryField01 = Color(0xFFFFFFFF),
++    secondaryField01Active = Color(0xFFE6E6E6),
++    secondaryInteractive01 = Color(0xFF000000),
++    secondaryInteractive01Hover = Color(0xFF000000),
++    secondaryInteractive01Active = Color(0xFF000000),
++    support01 = Color(0xFF000000),
++    support02 = Color(0xFF000000),
++    support03 = Color(0xFF000000),
++    support04 = Color(0xFF000000),
++    support05 = Color(0xFF000000),
++    support06 = Color(0xFF000000),
++    support07 = Color(0xFFFFFFFF),
++    support08 = Color(0xFF000000),
++    support09 = Color(0xFF000000),
++    support10 = Color(0xFF000000),
++    playerContrast01 = Color(0xFF000000),
++    playerContrast02 = Color(0xFF222222),
++    playerContrast03 = Color(0xFF333333),
++    playerContrast04 = Color(0xFF555555),
++    playerContrast05 = Color(0xFFCCCCCC),
++    playerContrast06 = Color(0xFFE6E6E6),
++    contrast01 = Color(0xFFFFFFFF),
++    contrast02 = Color(0xFFFFFFFF),
++    contrast03 = Color(0xFFE6E6E6),
++    contrast04 = Color(0xFFCCCCCC),
++    filter01 = Color(0xFF000000),
++    filter02 = Color(0xFF000000),
++    filter03 = Color(0xFF000000),
++    filter04 = Color(0xFF000000),
++    filter05 = Color(0xFF000000),
++    filter06 = Color(0xFF000000),
++    filter07 = Color(0xFF000000),
++    filter08 = Color(0xFF000000),
++    filter09 = Color(0xFF000000),
++    filter10 = Color(0xFF000000),
++    filter11 = Color(0xFF000000),
++    filter12 = Color(0xFF000000),
++    veil = Color(0x80000000),
++    gradient01A = Color(0xFF000000),
++    gradient01E = Color(0xFF000000),
++    gradient02A = Color(0xFF000000),
++    gradient02E = Color(0xFF000000),
++    gradient03A = Color(0xFF000000),
++    gradient03E = Color(0xFF000000),
++    gradient04A = Color(0xFF000000),
++    gradient04E = Color(0xFF000000),
++    gradient05A = Color(0xFF000000),
++    gradient05E = Color(0xFF000000),
++    category01 = Color(0xFF000000),
++    category02 = Color(0xFF000000),
++    category03 = Color(0xFF000000),
++    category04 = Color(0xFF000000),
++    category05 = Color(0xFF000000),
++    category06 = Color(0xFF000000),
++    category07 = Color(0xFF000000),
++    category08 = Color(0xFF000000),
++    category09 = Color(0xFF000000),
++    category10 = Color(0xFF000000),
++    category11 = Color(0xFF000000),
++    category12 = Color(0xFF000000),
++    category13 = Color(0xFF000000),
++    category14 = Color(0xFF000000),
++    category15 = Color(0xFF000000),
++    category16 = Color(0xFF000000),
++    category17 = Color(0xFF000000),
++    category18 = Color(0xFF000000),
++    category19 = Color(0xFF000000),
++)
+diff --git a/modules/services/compose/src/main/java/au/com/shiftyjelly/pocketcasts/compose/Theme.kt b/modules/services/compose/src/main/java/au/com/shiftyjelly/pocketcasts/compose/Theme.kt
+index ccfb1bc6c28fdaddb73de139c495681b82500ebe..a67df8e8133c58aee15f4fa68f7d496f7411d25f 100644
+--- a/modules/services/compose/src/main/java/au/com/shiftyjelly/pocketcasts/compose/Theme.kt
++++ b/modules/services/compose/src/main/java/au/com/shiftyjelly/pocketcasts/compose/Theme.kt
+@@ -1,7 +1,12 @@
+ package au.com.shiftyjelly.pocketcasts.compose
+ 
+ import android.annotation.SuppressLint
++import androidx.compose.foundation.IndicationNodeFactory
++import androidx.compose.foundation.LocalIndication
++import androidx.compose.foundation.interaction.InteractionSource
+ import androidx.compose.material.Colors
++import androidx.compose.material.ExperimentalMaterialApi
++import androidx.compose.material.LocalRippleConfiguration
+ import androidx.compose.material.MaterialTheme
+ import androidx.compose.material.Surface
+ import androidx.compose.runtime.Composable
+@@ -9,6 +14,8 @@ import androidx.compose.runtime.CompositionLocalProvider
+ import androidx.compose.runtime.ReadOnlyComposable
+ import androidx.compose.runtime.remember
+ import androidx.compose.runtime.staticCompositionLocalOf
++import androidx.compose.ui.Modifier
++import androidx.compose.ui.node.DelegatableNode
+ import androidx.compose.ui.text.TextStyle
+ import androidx.compose.ui.unit.TextUnit
+ import androidx.compose.ui.unit.isSpecified
+@@ -36,6 +43,7 @@ fun AppThemeWithBackground(
+     }
+ }
+ 
++@OptIn(ExperimentalMaterialApi::class)
+ @Composable
+ fun AppTheme(
+     themeType: Theme.ThemeType,
+@@ -44,14 +52,33 @@ fun AppTheme(
+     val colors = themeTypeToColors(themeType)
+     val theme = PocketCastsTheme(type = themeType, colors = colors)
+ 
+-    CompositionLocalProvider(LocalColors provides theme) {
+-        MaterialTheme(
+-            colors = buildMaterialColors(colors, theme.isLight),
+-            content = content,
+-        )
++    if (themeType.isEInk) {
++        CompositionLocalProvider(
++            LocalColors provides theme,
++            LocalIndication provides NoOpIndication,
++            LocalRippleConfiguration provides null,
++        ) {
++            MaterialTheme(
++                colors = buildMaterialColors(colors, theme.isLight),
++                content = content,
++            )
++        }
++    } else {
++        CompositionLocalProvider(LocalColors provides theme) {
++            MaterialTheme(
++                colors = buildMaterialColors(colors, theme.isLight),
++                content = content,
++            )
++        }
+     }
+ }
+ 
++private object NoOpIndication : IndicationNodeFactory {
++    override fun create(interactionSource: InteractionSource): DelegatableNode = object : Modifier.Node() {}
++    override fun hashCode(): Int = 0
++    override fun equals(other: Any?): Boolean = other === this
++}
++
+ @Composable
+ fun themeTypeToColors(themeType: Theme.ThemeType) = when (themeType) {
+     Theme.ThemeType.LIGHT -> ThemeLightColors
+@@ -63,6 +90,7 @@ fun themeTypeToColors(themeType: Theme.ThemeType) = when (themeType) {
+     Theme.ThemeType.ROSE -> ThemeRoseColors
+     Theme.ThemeType.LIGHT_CONTRAST -> ThemeLightContrastColors
+     Theme.ThemeType.DARK_CONTRAST -> ThemeDarkContrastColors
++    Theme.ThemeType.E_INK -> ThemeEInkColors
+ }
+ 
+ @Composable
+@@ -110,6 +138,7 @@ data class PocketCastsTheme(
+ ) {
+     val isDark get() = type.darkTheme
+     val isLight get() = !isDark
++    val isEInk get() = type.isEInk
+ 
+     @Composable
+     fun rememberPlayerColors(): PlayerColors? {
+diff --git a/modules/services/compose/src/main/java/au/com/shiftyjelly/pocketcasts/compose/bars/ThemedTopAppBar.kt b/modules/services/compose/src/main/java/au/com/shiftyjelly/pocketcasts/compose/bars/ThemedTopAppBar.kt
+index 01deee78a822fa2deab3fe6b81767b867469d9d1..28f6595067c1d5b08f689e408b5edcb495a61737 100644
+--- a/modules/services/compose/src/main/java/au/com/shiftyjelly/pocketcasts/compose/bars/ThemedTopAppBar.kt
++++ b/modules/services/compose/src/main/java/au/com/shiftyjelly/pocketcasts/compose/bars/ThemedTopAppBar.kt
+@@ -101,34 +101,34 @@ fun ThemedTopAppBar(
+     windowInsets: WindowInsets = AppBarDefaults.topAppBarWindowInsets,
+     actions: @Composable RowScope.(Color) -> Unit = {},
+ ) {
++    val isEInk = MaterialTheme.theme.type.isEInk
++    val dividerColor = MaterialTheme.theme.colors.primaryUi05
+     CompositionLocalProvider(
+-        LocalRippleConfiguration provides RippleConfiguration(color = iconColor),
++        LocalRippleConfiguration provides if (isEInk) null else RippleConfiguration(color = iconColor),
+     ) {
+-        TopAppBar(
+-            navigationIcon = if (navigationButton != null) {
+-                {
+-                    NavigationIconButton(
+-                        onClick = onNavigationClick ?: {},
+-                        navigationButton = navigationButton,
+-                        tint = iconColor,
+-                    )
+-                }
+-            } else {
+-                null
+-            },
+-            title = title,
+-            actions = { actions(iconColor) },
+-            backgroundColor = backgroundColor,
+-            elevation = 0.dp,
+-            windowInsets = windowInsets,
+-            modifier = if (bottomShadow) {
+-                modifier
+-                    .zIndex(1f)
+-                    .shadow(4.dp)
+-            } else {
+-                modifier
+-            },
+-        )
++        Column(modifier = if (bottomShadow && !isEInk) modifier.zIndex(1f).shadow(4.dp) else modifier) {
++            TopAppBar(
++                navigationIcon = if (navigationButton != null) {
++                    {
++                        NavigationIconButton(
++                            onClick = onNavigationClick ?: {},
++                            navigationButton = navigationButton,
++                            tint = iconColor,
++                        )
++                    }
++                } else {
++                    null
++                },
++                title = title,
++                actions = { actions(iconColor) },
++                backgroundColor = backgroundColor,
++                elevation = 0.dp,
++                windowInsets = windowInsets,
++            )
++            if (isEInk && bottomShadow) {
++                androidx.compose.material.Divider(color = dividerColor, thickness = 1.dp)
++            }
++        }
+     }
+ }
+ 
+diff --git a/modules/services/compose/src/main/java/au/com/shiftyjelly/pocketcasts/compose/components/AnimatedPlayPauseButton.kt b/modules/services/compose/src/main/java/au/com/shiftyjelly/pocketcasts/compose/components/AnimatedPlayPauseButton.kt
+index cdd2d293be5abf5d2bd7b87674eec1d456c30b99..b34f723154af6d2e631df3ee0eb34797eaa8b1bb 100644
+--- a/modules/services/compose/src/main/java/au/com/shiftyjelly/pocketcasts/compose/components/AnimatedPlayPauseButton.kt
++++ b/modules/services/compose/src/main/java/au/com/shiftyjelly/pocketcasts/compose/components/AnimatedPlayPauseButton.kt
+@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Box
+ import androidx.compose.foundation.layout.Row
+ import androidx.compose.foundation.layout.size
+ import androidx.compose.foundation.shape.CircleShape
++import androidx.compose.material.MaterialTheme
+ import androidx.compose.runtime.Composable
+ import androidx.compose.runtime.LaunchedEffect
+ import androidx.compose.runtime.getValue
+@@ -25,6 +26,7 @@ import androidx.compose.ui.semantics.semantics
+ import androidx.compose.ui.tooling.preview.Preview
+ import androidx.compose.ui.unit.Dp
+ import androidx.compose.ui.unit.dp
++import au.com.shiftyjelly.pocketcasts.compose.theme
+ import com.airbnb.lottie.LottieProperty
+ import com.airbnb.lottie.SimpleColorFilter
+ import com.airbnb.lottie.compose.LottieAnimation
+@@ -93,11 +95,21 @@ fun AnimatedPlayPauseButton(
+         )
+     }
+ 
+-    LaunchedEffect(isPlaying) {
+-        lottieAnimatable.animate(
+-            composition = composition,
+-            clipSpec = clipSpec,
+-        )
++    val isEInk = MaterialTheme.theme.isEInk
++    LaunchedEffect(composition, isPlaying, isEInk) {
++        val loadedComposition = composition ?: return@LaunchedEffect
++        if (isEInk) {
++            val targetFrame = if (isPlaying) FRAME_MAX else FRAME_PLAY_IMAGE
++            lottieAnimatable.snapTo(
++                composition = loadedComposition,
++                progress = loadedComposition.getProgressForFrame(targetFrame.toFloat()),
++            )
++        } else {
++            lottieAnimatable.animate(
++                composition = loadedComposition,
++                clipSpec = clipSpec,
++            )
++        }
+     }
+ }
+ 
+@@ -147,11 +159,12 @@ fun AnimatedPlayButton(
+         )
+     }
+ 
+-    LaunchedEffect(composition, isPlaying) {
++    val isEInk = MaterialTheme.theme.isEInk
++    LaunchedEffect(composition, isPlaying, isEInk) {
+         val loadedComposition = composition ?: return@LaunchedEffect
+         val previousIsPlaying = displayedIsPlaying
+         displayedIsPlaying = isPlaying
+-        if (previousIsPlaying == null || previousIsPlaying == isPlaying) {
++        if (previousIsPlaying == null || previousIsPlaying == isPlaying || isEInk) {
+             val frame = if (isPlaying) PLAY_BUTTON_FRAME_PLAYING else PLAY_BUTTON_FRAME_PAUSED
+             lottieAnimatable.snapTo(loadedComposition, progress = loadedComposition.getProgressForFrame(frame.toFloat()))
+         } else {
+diff --git a/modules/services/compose/src/main/java/au/com/shiftyjelly/pocketcasts/compose/components/SparkleImage.kt b/modules/services/compose/src/main/java/au/com/shiftyjelly/pocketcasts/compose/components/SparkleImage.kt
+index ae3bcce7fe934fd0d4864a17fc6824d5719035f0..38a733d0c2d23e726cc2d8555dc8d2f6cda6d5f3 100644
+--- a/modules/services/compose/src/main/java/au/com/shiftyjelly/pocketcasts/compose/components/SparkleImage.kt
++++ b/modules/services/compose/src/main/java/au/com/shiftyjelly/pocketcasts/compose/components/SparkleImage.kt
+@@ -103,7 +103,7 @@ private val ThemeType.sparkleColors
+         ThemeType.CLASSIC_LIGHT, ThemeType.ROSE -> redSparkle
+         ThemeType.INDIGO -> indigoSparkle
+         ThemeType.DARK_CONTRAST -> graySparkle
+-        ThemeType.LIGHT_CONTRAST -> blackSparkle
++        ThemeType.LIGHT_CONTRAST, ThemeType.E_INK -> blackSparkle
+     }
+ 
+ private val blackSparkle = Color.Black to Color(0xFF6B7273)
+diff --git a/modules/services/images/src/main/res/drawable/ic_theme_eink.xml b/modules/services/images/src/main/res/drawable/ic_theme_eink.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..0acb802018081232d17b996b1296236dfba14175
+--- /dev/null
++++ b/modules/services/images/src/main/res/drawable/ic_theme_eink.xml
+@@ -0,0 +1,46 @@
++<vector android:height="148dp"
++    android:viewportHeight="148"
++    android:viewportWidth="108"
++    android:width="108dp"
++    xmlns:android="http://schemas.android.com/apk/res/android">
++    <path
++        android:fillColor="#FFFFFF"
++        android:strokeColor="#000000"
++        android:strokeWidth="2"
++        android:pathData="M8,1L100,1A7,7 0,0 1,107 8L107,140A7,7 0,0 1,100 147L8,147A7,7 0,0 1,1 140L1,8A7,7 0,0 1,8 1z" />
++    <path
++        android:fillColor="#000000"
++        android:pathData="M1,26H107V28H1Z" />
++    <path
++        android:fillColor="#000000"
++        android:pathData="M1,120H107V122H1Z" />
++    <path
++        android:fillColor="#FFFFFF"
++        android:strokeColor="#000000"
++        android:strokeWidth="2"
++        android:pathData="M18,134m-5,0a5,5 0,1 1,10 0a5,5 0,1 1,-10 0" />
++    <path
++        android:fillColor="#000000"
++        android:pathData="M42,134m-6,0a6,6 0,1 1,12 0a6,6 0,1 1,-12 0" />
++    <path
++        android:fillColor="#FFFFFF"
++        android:strokeColor="#000000"
++        android:strokeWidth="2"
++        android:pathData="M66,134m-5,0a5,5 0,1 1,10 0a5,5 0,1 1,-10 0" />
++    <path
++        android:fillColor="#FFFFFF"
++        android:strokeColor="#000000"
++        android:strokeWidth="2"
++        android:pathData="M90,134m-5,0a5,5 0,1 1,10 0a5,5 0,1 1,-10 0" />
++    <path
++        android:fillColor="#FFFFFF"
++        android:strokeColor="#000000"
++        android:strokeWidth="2.5"
++        android:pathData="M15,37L93,37A3,3 0,0 1,96 40L96,69A3,3 0,0 1,93 72L15,72A3,3 0,0 1,12 69L12,40A3,3 0,0 1,15 37z" />
++    <path
++        android:fillColor="#000000"
++        android:pathData="M17.5,82L90.5,82A5.5,5.5 0,0 1,96 87.5L96,87.5A5.5,5.5 0,0 1,90.5 93L17.5,93A5.5,5.5 0,0 1,12 87.5L12,87.5A5.5,5.5 0,0 1,17.5 82z" />
++    <path
++        android:fillColor="#000000"
++        android:pathData="M17.5,100L63.5,100A5.5,5.5 0,0 1,69 105.5L69,105.5A5.5,5.5 0,0 1,63.5 111L17.5,111A5.5,5.5 0,0 1,12 105.5L12,105.5A5.5,5.5 0,0 1,17.5 100z" />
++</vector>
+diff --git a/modules/services/localization/src/main/res/values/strings_eink.xml b/modules/services/localization/src/main/res/values/strings_eink.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..276ae852c45015e1be4b56db717705dafbcd256d
+--- /dev/null
++++ b/modules/services/localization/src/main/res/values/strings_eink.xml
+@@ -0,0 +1,4 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <string name="settings_theme_e_ink">E-Ink</string>
++</resources>
+diff --git a/modules/services/preferences/src/main/java/au/com/shiftyjelly/pocketcasts/preferences/model/ThemeSetting.kt b/modules/services/preferences/src/main/java/au/com/shiftyjelly/pocketcasts/preferences/model/ThemeSetting.kt
+index f03324e12992e7f8140f0d38c791c93c939671fa..f07e002b65ed2494a17a57e2f8489c7605fce41e 100644
+--- a/modules/services/preferences/src/main/java/au/com/shiftyjelly/pocketcasts/preferences/model/ThemeSetting.kt
++++ b/modules/services/preferences/src/main/java/au/com/shiftyjelly/pocketcasts/preferences/model/ThemeSetting.kt
+@@ -53,6 +53,11 @@ enum class ThemeSetting(
+         serverId = 8,
+         analyticsValue = "classic",
+     ),
++    E_INK(
++        id = "eInk",
++        serverId = 9,
++        analyticsValue = "e_ink",
++    ),
+     ;
+ 
+     class UserSettingPref(
+diff --git a/modules/services/ui/src/main/java/au/com/shiftyjelly/pocketcasts/ui/theme/Theme.kt b/modules/services/ui/src/main/java/au/com/shiftyjelly/pocketcasts/ui/theme/Theme.kt
+index b3edd0d043edf951e2ee48b4498e69f5e025cfe9..287f4b41c93a2964c2fe9bde3a51652613e2cb88 100644
+--- a/modules/services/ui/src/main/java/au/com/shiftyjelly/pocketcasts/ui/theme/Theme.kt
++++ b/modules/services/ui/src/main/java/au/com/shiftyjelly/pocketcasts/ui/theme/Theme.kt
+@@ -175,8 +175,22 @@ class Theme @Inject constructor(private val settings: Settings) {
+             darkTheme = false,
+             isPlus = true,
+         ),
++        E_INK(
++            themeSetting = ThemeSetting.E_INK,
++            labelId = LR.string.settings_theme_e_ink,
++            resourceId = R.style.EInk,
++            iconResourceId = IR.drawable.ic_theme_eink,
++            analyticsValue = AppThemeType.LightContrast,
++            toolbarLightIcons = false,
++            backgroundLightIcons = false,
++            darkTheme = false,
++            isPlus = false,
++        ),
+         ;
+ 
++        val isEInk: Boolean
++            get() = this == E_INK
++
+         companion object {
+             fun fromThemeSetting(themeSetting: ThemeSetting): ThemeType = when (themeSetting) {
+                 ThemeSetting.LIGHT -> Theme.ThemeType.LIGHT
+@@ -188,6 +202,7 @@ class Theme @Inject constructor(private val settings: Settings) {
+                 ThemeSetting.LIGHT_CONTRAST -> Theme.ThemeType.LIGHT_CONTRAST
+                 ThemeSetting.ELECTRIC -> Theme.ThemeType.ELECTRIC
+                 ThemeSetting.CLASSIC_LIGHT -> Theme.ThemeType.CLASSIC_LIGHT
++                ThemeSetting.E_INK -> Theme.ThemeType.E_INK
+             }
+         }
+     }
+@@ -465,7 +480,7 @@ class Theme @Inject constructor(private val settings: Settings) {
+             NavigationBarColor.Theme -> activeTheme.backgroundLightIcons
+             NavigationBarColor.Dark -> true
+             NavigationBarColor.Light -> false
+-            is NavigationBarColor.Player -> true
++            is NavigationBarColor.Player -> !activeTheme.isEInk
+             is NavigationBarColor.UpNext -> getUpNextTheme(isFullScreen = navigationBarColor.isFullScreen).backgroundLightIcons
+             is NavigationBarColor.Color -> navigationBarColor.lightIcons
+         }
+diff --git a/modules/services/ui/src/main/java/au/com/shiftyjelly/pocketcasts/ui/theme/ThemeColor.kt b/modules/services/ui/src/main/java/au/com/shiftyjelly/pocketcasts/ui/theme/ThemeColor.kt
+index 39c9be5e719387b167073dfa165a65f1c1f123f4..9f32bdf6e9da5f965676154285aabf6f05bb71e2 100644
+--- a/modules/services/ui/src/main/java/au/com/shiftyjelly/pocketcasts/ui/theme/ThemeColor.kt
++++ b/modules/services/ui/src/main/java/au/com/shiftyjelly/pocketcasts/ui/theme/ThemeColor.kt
+@@ -2905,6 +2905,9 @@ object ThemeColor {
+ 
+             Theme.ThemeType.DARK_CONTRAST ->
+                 primaryUi01DarkContrast
++
++            Theme.ThemeType.E_INK ->
++                0xFFFFFFFF.toInt()
+         }
+     }
+ 
+@@ -2936,6 +2939,9 @@ object ThemeColor {
+ 
+             Theme.ThemeType.DARK_CONTRAST ->
+                 primaryUi01ActiveDarkContrast
++
++            Theme.ThemeType.E_INK ->
++                0xFFE6E6E6.toInt()
+         }
+     }
+ 
+@@ -2967,6 +2973,9 @@ object ThemeColor {
+ 
+             Theme.ThemeType.DARK_CONTRAST ->
+                 primaryUi02DarkContrast
++
++            Theme.ThemeType.E_INK ->
++                0xFFFFFFFF.toInt()
+         }
+     }
+ 
+@@ -2998,6 +3007,9 @@ object ThemeColor {
+ 
+             Theme.ThemeType.DARK_CONTRAST ->
+                 primaryUi02SelectedDarkContrast
++
++            Theme.ThemeType.E_INK ->
++                0xFFE6E6E6.toInt()
+         }
+     }
+ 
+@@ -3029,6 +3041,9 @@ object ThemeColor {
+ 
+             Theme.ThemeType.DARK_CONTRAST ->
+                 primaryUi02ActiveDarkContrast
++
++            Theme.ThemeType.E_INK ->
++                0xFFE6E6E6.toInt()
+         }
+     }
+ 
+@@ -3060,6 +3075,9 @@ object ThemeColor {
+ 
+             Theme.ThemeType.DARK_CONTRAST ->
+                 primaryUi03DarkContrast
++
++            Theme.ThemeType.E_INK ->
++                0xFFFFFFFF.toInt()
+         }
+     }
+ 
+@@ -3091,6 +3109,9 @@ object ThemeColor {
+ 
+             Theme.ThemeType.DARK_CONTRAST ->
+                 primaryUi04DarkContrast
++
++            Theme.ThemeType.E_INK ->
++                0xFFFFFFFF.toInt()
+         }
+     }
+ 
+@@ -3122,6 +3143,9 @@ object ThemeColor {
+ 
+             Theme.ThemeType.DARK_CONTRAST ->
+                 primaryUi05DarkContrast
++
++            Theme.ThemeType.E_INK ->
++                0xFF000000.toInt()
+         }
+     }
+ 
+@@ -3153,6 +3177,9 @@ object ThemeColor {
+ 
+             Theme.ThemeType.DARK_CONTRAST ->
+                 primaryUi05SelectedDarkContrast
++
++            Theme.ThemeType.E_INK ->
++                0xFF000000.toInt()
+         }
+     }
+ 
+@@ -3184,6 +3211,9 @@ object ThemeColor {
+ 
+             Theme.ThemeType.DARK_CONTRAST ->
+                 primaryUi06DarkContrast
++
++            Theme.ThemeType.E_INK ->
++                0xFFFFFFFF.toInt()
+         }
+     }
+ 
+@@ -3215,6 +3245,9 @@ object ThemeColor {
+ 
+             Theme.ThemeType.DARK_CONTRAST ->
+                 primaryIcon01DarkContrast
++
++            Theme.ThemeType.E_INK ->
++                0xFF000000.toInt()
+         }
+     }
+ 
+@@ -3246,6 +3279,9 @@ object ThemeColor {
+ 
+             Theme.ThemeType.DARK_CONTRAST ->
+                 primaryIcon01ActiveDarkContrast
++
++            Theme.ThemeType.E_INK ->
++                0xFF000000.toInt()
+         }
+     }
+ 
+@@ -3277,6 +3313,9 @@ object ThemeColor {
+ 
+             Theme.ThemeType.DARK_CONTRAST ->
+                 primaryIcon02DarkContrast
++
++            Theme.ThemeType.E_INK ->
++                0xFF222222.toInt()
+         }
+     }
+ 
+@@ -3308,6 +3347,9 @@ object ThemeColor {
+ 
+             Theme.ThemeType.DARK_CONTRAST ->
+                 primaryIcon02SelectedDarkContrast
++
++            Theme.ThemeType.E_INK ->
++                0xFF000000.toInt()
+         }
+     }
+ 
+@@ -3339,6 +3381,9 @@ object ThemeColor {
+ 
+             Theme.ThemeType.DARK_CONTRAST ->
+                 primaryIcon02ActiveDarkContrast
++
++            Theme.ThemeType.E_INK ->
++                0xFF000000.toInt()
+         }
+     }
+ 
+@@ -3370,6 +3415,9 @@ object ThemeColor {
+ 
+             Theme.ThemeType.DARK_CONTRAST ->
+                 primaryIcon03DarkContrast
++
++            Theme.ThemeType.E_INK ->
++                0xFF222222.toInt()
+         }
+     }
+ 
+@@ -3401,6 +3449,9 @@ object ThemeColor {
+ 
+             Theme.ThemeType.DARK_CONTRAST ->
+                 primaryIcon03ActiveDarkContrast
++
++            Theme.ThemeType.E_INK ->
++                0xFF000000.toInt()
+         }
+     }
+ 
+@@ -3432,6 +3483,9 @@ object ThemeColor {
+ 
+             Theme.ThemeType.DARK_CONTRAST ->
+                 primaryText01DarkContrast
++
++            Theme.ThemeType.E_INK ->
++                0xFF000000.toInt()
+         }
+     }
+ 
+@@ -3463,6 +3517,9 @@ object ThemeColor {
+ 
+             Theme.ThemeType.DARK_CONTRAST ->
+                 primaryText02DarkContrast
++
++            Theme.ThemeType.E_INK ->
++                0xFF222222.toInt()
+         }
+     }
+ 
+@@ -3494,6 +3551,9 @@ object ThemeColor {
+ 
+             Theme.ThemeType.DARK_CONTRAST ->
+                 primaryText02SelectedDarkContrast
++
++            Theme.ThemeType.E_INK ->
++                0xFF000000.toInt()
+         }
+     }
+ 
+@@ -3525,6 +3585,9 @@ object ThemeColor {
+ 
+             Theme.ThemeType.DARK_CONTRAST ->
+                 primaryField01DarkContrast
++
++            Theme.ThemeType.E_INK ->
++                0xFFFFFFFF.toInt()
+         }
+     }
+ 
+@@ -3556,6 +3619,9 @@ object ThemeColor {
+ 
+             Theme.ThemeType.DARK_CONTRAST ->
+                 primaryField01ActiveDarkContrast
++
++            Theme.ThemeType.E_INK ->
++                0xFFE6E6E6.toInt()
+         }
+     }
+ 
+@@ -3587,6 +3653,9 @@ object ThemeColor {
+ 
+             Theme.ThemeType.DARK_CONTRAST ->
+                 primaryField02DarkContrast
++
++            Theme.ThemeType.E_INK ->
++                0xFFFFFFFF.toInt()
+         }
+     }
+ 
+@@ -3618,6 +3687,9 @@ object ThemeColor {
+ 
+             Theme.ThemeType.DARK_CONTRAST ->
+                 primaryField02ActiveDarkContrast
++
++            Theme.ThemeType.E_INK ->
++                0xFFFFFFFF.toInt()
+         }
+     }
+ 
+@@ -3649,6 +3721,9 @@ object ThemeColor {
+ 
+             Theme.ThemeType.DARK_CONTRAST ->
+                 primaryField03DarkContrast
++
++            Theme.ThemeType.E_INK ->
++                0xFF000000.toInt()
+         }
+     }
+ 
+@@ -3680,6 +3755,9 @@ object ThemeColor {
+ 
+             Theme.ThemeType.DARK_CONTRAST ->
+                 primaryField03ActiveDarkContrast
++
++            Theme.ThemeType.E_INK ->
++                0xFF000000.toInt()
+         }
+     }
+ 
+@@ -3711,6 +3789,9 @@ object ThemeColor {
+ 
+             Theme.ThemeType.DARK_CONTRAST ->
+                 primaryInteractive01DarkContrast
++
++            Theme.ThemeType.E_INK ->
++                0xFF000000.toInt()
+         }
+     }
+ 
+@@ -3742,6 +3823,9 @@ object ThemeColor {
+ 
+             Theme.ThemeType.DARK_CONTRAST ->
+                 primaryInteractive01HoverDarkContrast
++
++            Theme.ThemeType.E_INK ->
++                0xFF000000.toInt()
+         }
+     }
+ 
+@@ -3773,6 +3857,9 @@ object ThemeColor {
+ 
+             Theme.ThemeType.DARK_CONTRAST ->
+                 primaryInteractive01ActiveDarkContrast
++
++            Theme.ThemeType.E_INK ->
++                0xFF000000.toInt()
+         }
+     }
+ 
+@@ -3804,6 +3891,9 @@ object ThemeColor {
+ 
+             Theme.ThemeType.DARK_CONTRAST ->
+                 primaryInteractive01DisabledDarkContrast
++
++            Theme.ThemeType.E_INK ->
++                0xFF888888.toInt()
+         }
+     }
+ 
+@@ -3835,6 +3925,9 @@ object ThemeColor {
+ 
+             Theme.ThemeType.DARK_CONTRAST ->
+                 primaryInteractive02DarkContrast
++
++            Theme.ThemeType.E_INK ->
++                0xFFFFFFFF.toInt()
+         }
+     }
+ 
+@@ -3866,6 +3959,9 @@ object ThemeColor {
+ 
+             Theme.ThemeType.DARK_CONTRAST ->
+                 primaryInteractive02HoverDarkContrast
++
++            Theme.ThemeType.E_INK ->
++                0xFFE6E6E6.toInt()
+         }
+     }
+ 
+@@ -3897,6 +3993,9 @@ object ThemeColor {
+ 
+             Theme.ThemeType.DARK_CONTRAST ->
+                 primaryInteractive02ActiveDarkContrast
++
++            Theme.ThemeType.E_INK ->
++                0xFFE6E6E6.toInt()
+         }
+     }
+ 
+@@ -3928,6 +4027,9 @@ object ThemeColor {
+ 
+             Theme.ThemeType.DARK_CONTRAST ->
+                 primaryInteractive03DarkContrast
++
++            Theme.ThemeType.E_INK ->
++                0xFF000000.toInt()
+         }
+     }
+ 
+@@ -3959,6 +4061,9 @@ object ThemeColor {
+ 
+             Theme.ThemeType.DARK_CONTRAST ->
+                 secondaryUi01DarkContrast
++
++            Theme.ThemeType.E_INK ->
++                0xFFFFFFFF.toInt()
+         }
+     }
+ 
+@@ -3990,6 +4095,9 @@ object ThemeColor {
+ 
+             Theme.ThemeType.DARK_CONTRAST ->
+                 secondaryUi02DarkContrast
++
++            Theme.ThemeType.E_INK ->
++                0xFF000000.toInt()
+         }
+     }
+ 
+@@ -4021,6 +4129,9 @@ object ThemeColor {
+ 
+             Theme.ThemeType.DARK_CONTRAST ->
+                 secondaryIcon01DarkContrast
++
++            Theme.ThemeType.E_INK ->
++                0xFF000000.toInt()
+         }
+     }
+ 
+@@ -4052,6 +4163,9 @@ object ThemeColor {
+ 
+             Theme.ThemeType.DARK_CONTRAST ->
+                 secondaryIcon02DarkContrast
++
++            Theme.ThemeType.E_INK ->
++                0xFF000000.toInt()
+         }
+     }
+ 
+@@ -4083,6 +4197,9 @@ object ThemeColor {
+ 
+             Theme.ThemeType.DARK_CONTRAST ->
+                 secondaryText01DarkContrast
++
++            Theme.ThemeType.E_INK ->
++                0xFF000000.toInt()
+         }
+     }
+ 
+@@ -4114,6 +4231,9 @@ object ThemeColor {
+ 
+             Theme.ThemeType.DARK_CONTRAST ->
+                 secondaryText02DarkContrast
++
++            Theme.ThemeType.E_INK ->
++                0xFF222222.toInt()
+         }
+     }
+ 
+@@ -4145,6 +4265,9 @@ object ThemeColor {
+ 
+             Theme.ThemeType.DARK_CONTRAST ->
+                 secondaryField01DarkContrast
++
++            Theme.ThemeType.E_INK ->
++                0xFFFFFFFF.toInt()
+         }
+     }
+ 
+@@ -4176,6 +4299,9 @@ object ThemeColor {
+ 
+             Theme.ThemeType.DARK_CONTRAST ->
+                 secondaryField01ActiveDarkContrast
++
++            Theme.ThemeType.E_INK ->
++                0xFFE6E6E6.toInt()
+         }
+     }
+ 
+@@ -4207,6 +4333,9 @@ object ThemeColor {
+ 
+             Theme.ThemeType.DARK_CONTRAST ->
+                 secondaryInteractive01DarkContrast
++
++            Theme.ThemeType.E_INK ->
++                0xFF000000.toInt()
+         }
+     }
+ 
+@@ -4238,6 +4367,9 @@ object ThemeColor {
+ 
+             Theme.ThemeType.DARK_CONTRAST ->
+                 secondaryInteractive01HoverDarkContrast
++
++            Theme.ThemeType.E_INK ->
++                0xFF000000.toInt()
+         }
+     }
+ 
+@@ -4269,6 +4401,9 @@ object ThemeColor {
+ 
+             Theme.ThemeType.DARK_CONTRAST ->
+                 secondaryInteractive01ActiveDarkContrast
++
++            Theme.ThemeType.E_INK ->
++                0xFF000000.toInt()
+         }
+     }
+ 
+@@ -4300,6 +4435,9 @@ object ThemeColor {
+ 
+             Theme.ThemeType.DARK_CONTRAST ->
+                 podcastUi01DarkContrast(podcastColor)
++
++            Theme.ThemeType.E_INK ->
++                0xFFFFFFFF.toInt()
+         }
+     }
+ 
+@@ -4331,6 +4469,9 @@ object ThemeColor {
+ 
+             Theme.ThemeType.DARK_CONTRAST ->
+                 podcastUi02DarkContrast(podcastColor)
++
++            Theme.ThemeType.E_INK ->
++                0xFFFFFFFF.toInt()
+         }
+     }
+ 
+@@ -4362,6 +4503,9 @@ object ThemeColor {
+ 
+             Theme.ThemeType.DARK_CONTRAST ->
+                 podcastUi03DarkContrast(podcastColor)
++
++            Theme.ThemeType.E_INK ->
++                0xFFFFFFFF.toInt()
+         }
+     }
+ 
+@@ -4393,6 +4537,9 @@ object ThemeColor {
+ 
+             Theme.ThemeType.DARK_CONTRAST ->
+                 podcastUi04DarkContrast(podcastColor)
++
++            Theme.ThemeType.E_INK ->
++                0xFFFFFFFF.toInt()
+         }
+     }
+ 
+@@ -4424,6 +4571,9 @@ object ThemeColor {
+ 
+             Theme.ThemeType.DARK_CONTRAST ->
+                 podcastUi05DarkContrast(podcastColor)
++
++            Theme.ThemeType.E_INK ->
++                0xFFFFFFFF.toInt()
+         }
+     }
+ 
+@@ -4455,6 +4605,9 @@ object ThemeColor {
+ 
+             Theme.ThemeType.DARK_CONTRAST ->
+                 podcastUi06DarkContrast(podcastColor)
++
++            Theme.ThemeType.E_INK ->
++                0xFFFFFFFF.toInt()
+         }
+     }
+ 
+@@ -4486,6 +4639,9 @@ object ThemeColor {
+ 
+             Theme.ThemeType.DARK_CONTRAST ->
+                 podcastIcon01DarkContrast(podcastColor)
++
++            Theme.ThemeType.E_INK ->
++                0xFF000000.toInt()
+         }
+     }
+ 
+@@ -4517,6 +4673,9 @@ object ThemeColor {
+ 
+             Theme.ThemeType.DARK_CONTRAST ->
+                 podcastIcon02DarkContrast(podcastColor)
++
++            Theme.ThemeType.E_INK ->
++                0xFF000000.toInt()
+         }
+     }
+ 
+@@ -4548,6 +4707,9 @@ object ThemeColor {
+ 
+             Theme.ThemeType.DARK_CONTRAST ->
+                 podcastIcon03DarkContrast(podcastColor)
++
++            Theme.ThemeType.E_INK ->
++                0xFF000000.toInt()
+         }
+     }
+ 
+@@ -4579,6 +4741,9 @@ object ThemeColor {
+ 
+             Theme.ThemeType.DARK_CONTRAST ->
+                 podcastText01DarkContrast(podcastColor)
++
++            Theme.ThemeType.E_INK ->
++                0xFF000000.toInt()
+         }
+     }
+ 
+@@ -4610,6 +4775,9 @@ object ThemeColor {
+ 
+             Theme.ThemeType.DARK_CONTRAST ->
+                 podcastText02DarkContrast(podcastColor)
++
++            Theme.ThemeType.E_INK ->
++                0xFF222222.toInt()
+         }
+     }
+ 
+@@ -4641,6 +4809,9 @@ object ThemeColor {
+ 
+             Theme.ThemeType.DARK_CONTRAST ->
+                 podcastInteractive01DarkContrast(podcastColor)
++
++            Theme.ThemeType.E_INK ->
++                0xFF000000.toInt()
+         }
+     }
+ 
+@@ -4672,6 +4843,9 @@ object ThemeColor {
+ 
+             Theme.ThemeType.DARK_CONTRAST ->
+                 podcastInteractive01ActiveDarkContrast(podcastColor)
++
++            Theme.ThemeType.E_INK ->
++                0xFF000000.toInt()
+         }
+     }
+ 
+@@ -4703,6 +4877,9 @@ object ThemeColor {
+ 
+             Theme.ThemeType.DARK_CONTRAST ->
+                 podcastInteractive02DarkContrast(podcastColor)
++
++            Theme.ThemeType.E_INK ->
++                0xFFFFFFFF.toInt()
+         }
+     }
+ 
+@@ -4734,6 +4911,9 @@ object ThemeColor {
+ 
+             Theme.ThemeType.DARK_CONTRAST ->
+                 podcastInteractive03DarkContrast(podcastColor)
++
++            Theme.ThemeType.E_INK ->
++                0xFF000000.toInt()
+         }
+     }
+ 
+@@ -4765,6 +4945,9 @@ object ThemeColor {
+ 
+             Theme.ThemeType.DARK_CONTRAST ->
+                 podcastInteractive03ActiveDarkContrast(podcastColor)
++
++            Theme.ThemeType.E_INK ->
++                0xFF000000.toInt()
+         }
+     }
+ 
+@@ -4796,6 +4979,9 @@ object ThemeColor {
+ 
+             Theme.ThemeType.DARK_CONTRAST ->
+                 podcastInteractive04DarkContrast(podcastColor)
++
++            Theme.ThemeType.E_INK ->
++                0xFFFFFFFF.toInt()
+         }
+     }
+ 
+@@ -4827,6 +5013,9 @@ object ThemeColor {
+ 
+             Theme.ThemeType.DARK_CONTRAST ->
+                 podcastInteractive05DarkContrast(podcastColor)
++
++            Theme.ThemeType.E_INK ->
++                0xFF000000.toInt()
+         }
+     }
+ 
+@@ -4858,6 +5047,9 @@ object ThemeColor {
+ 
+             Theme.ThemeType.DARK_CONTRAST ->
+                 podcastOndarkDarkContrast(podcastColor)
++
++            Theme.ThemeType.E_INK ->
++                0xFF000000.toInt()
+         }
+     }
+ 
+@@ -4889,6 +5081,9 @@ object ThemeColor {
+ 
+             Theme.ThemeType.DARK_CONTRAST ->
+                 podcastOnlightDarkContrast(podcastColor)
++
++            Theme.ThemeType.E_INK ->
++                0xFF000000.toInt()
+         }
+     }
+ 
+@@ -4920,6 +5115,9 @@ object ThemeColor {
+ 
+             Theme.ThemeType.DARK_CONTRAST ->
+                 filterUi01DarkContrast(filterColor)
++
++            Theme.ThemeType.E_INK ->
++                0xFF000000.toInt()
+         }
+     }
+ 
+@@ -4951,6 +5149,9 @@ object ThemeColor {
+ 
+             Theme.ThemeType.DARK_CONTRAST ->
+                 filterUi02DarkContrast(filterColor)
++
++            Theme.ThemeType.E_INK ->
++                0xFF000000.toInt()
+         }
+     }
+ 
+@@ -4982,6 +5183,9 @@ object ThemeColor {
+ 
+             Theme.ThemeType.DARK_CONTRAST ->
+                 filterUi03DarkContrast(filterColor)
++
++            Theme.ThemeType.E_INK ->
++                0xFF000000.toInt()
+         }
+     }
+ 
+@@ -5013,6 +5217,9 @@ object ThemeColor {
+ 
+             Theme.ThemeType.DARK_CONTRAST ->
+                 filterUi04DarkContrast(filterColor)
++
++            Theme.ThemeType.E_INK ->
++                0xFF000000.toInt()
+         }
+     }
+ 
+@@ -5044,6 +5251,9 @@ object ThemeColor {
+ 
+             Theme.ThemeType.DARK_CONTRAST ->
+                 filterIcon01DarkContrast(filterColor)
++
++            Theme.ThemeType.E_INK ->
++                0xFF000000.toInt()
+         }
+     }
+ 
+@@ -5075,6 +5285,9 @@ object ThemeColor {
+ 
+             Theme.ThemeType.DARK_CONTRAST ->
+                 filterIcon02DarkContrast(filterColor)
++
++            Theme.ThemeType.E_INK ->
++                0xFF000000.toInt()
+         }
+     }
+ 
+@@ -5106,6 +5319,9 @@ object ThemeColor {
+ 
+             Theme.ThemeType.DARK_CONTRAST ->
+                 filterText01DarkContrast(filterColor)
++
++            Theme.ThemeType.E_INK ->
++                0xFF000000.toInt()
+         }
+     }
+ 
+@@ -5137,6 +5353,9 @@ object ThemeColor {
+ 
+             Theme.ThemeType.DARK_CONTRAST ->
+                 filterText02DarkContrast(filterColor)
++
++            Theme.ThemeType.E_INK ->
++                0xFF000000.toInt()
+         }
+     }
+ 
+@@ -5168,6 +5387,9 @@ object ThemeColor {
+ 
+             Theme.ThemeType.DARK_CONTRAST ->
+                 filterInteractive01DarkContrast(filterColor)
++
++            Theme.ThemeType.E_INK ->
++                0xFF000000.toInt()
+         }
+     }
+ 
+@@ -5199,6 +5421,9 @@ object ThemeColor {
+ 
+             Theme.ThemeType.DARK_CONTRAST ->
+                 filterInteractive01ActiveDarkContrast(filterColor)
++
++            Theme.ThemeType.E_INK ->
++                0xFF000000.toInt()
+         }
+     }
+ 
+@@ -5230,6 +5455,9 @@ object ThemeColor {
+ 
+             Theme.ThemeType.DARK_CONTRAST ->
+                 filterInteractive02DarkContrast(filterColor)
++
++            Theme.ThemeType.E_INK ->
++                0xFF000000.toInt()
+         }
+     }
+ 
+@@ -5261,6 +5489,9 @@ object ThemeColor {
+ 
+             Theme.ThemeType.DARK_CONTRAST ->
+                 filterInteractive03DarkContrast(filterColor)
++
++            Theme.ThemeType.E_INK ->
++                0xFF000000.toInt()
+         }
+     }
+ 
+@@ -5292,6 +5523,9 @@ object ThemeColor {
+ 
+             Theme.ThemeType.DARK_CONTRAST ->
+                 filterInteractive03ActiveDarkContrast(filterColor)
++
++            Theme.ThemeType.E_INK ->
++                0xFF000000.toInt()
+         }
+     }
+ 
+@@ -5323,6 +5557,9 @@ object ThemeColor {
+ 
+             Theme.ThemeType.DARK_CONTRAST ->
+                 filterInteractive04DarkContrast(filterColor)
++
++            Theme.ThemeType.E_INK ->
++                0xFF000000.toInt()
+         }
+     }
+ 
+@@ -5354,6 +5591,9 @@ object ThemeColor {
+ 
+             Theme.ThemeType.DARK_CONTRAST ->
+                 filterInteractive05DarkContrast(filterColor)
++
++            Theme.ThemeType.E_INK ->
++                0xFF000000.toInt()
+         }
+     }
+ 
+@@ -5385,6 +5625,9 @@ object ThemeColor {
+ 
+             Theme.ThemeType.DARK_CONTRAST ->
+                 filterInteractive06DarkContrast(filterColor)
++
++            Theme.ThemeType.E_INK ->
++                0xFF000000.toInt()
+         }
+     }
+ 
+@@ -5416,6 +5659,9 @@ object ThemeColor {
+ 
+             Theme.ThemeType.DARK_CONTRAST ->
+                 support01DarkContrast
++
++            Theme.ThemeType.E_INK ->
++                0xFF000000.toInt()
+         }
+     }
+ 
+@@ -5447,6 +5693,9 @@ object ThemeColor {
+ 
+             Theme.ThemeType.DARK_CONTRAST ->
+                 support02DarkContrast
++
++            Theme.ThemeType.E_INK ->
++                0xFF000000.toInt()
+         }
+     }
+ 
+@@ -5478,6 +5727,9 @@ object ThemeColor {
+ 
+             Theme.ThemeType.DARK_CONTRAST ->
+                 support03DarkContrast
++
++            Theme.ThemeType.E_INK ->
++                0xFF000000.toInt()
+         }
+     }
+ 
+@@ -5509,6 +5761,9 @@ object ThemeColor {
+ 
+             Theme.ThemeType.DARK_CONTRAST ->
+                 support04DarkContrast
++
++            Theme.ThemeType.E_INK ->
++                0xFF000000.toInt()
+         }
+     }
+ 
+@@ -5540,6 +5795,9 @@ object ThemeColor {
+ 
+             Theme.ThemeType.DARK_CONTRAST ->
+                 support05DarkContrast
++
++            Theme.ThemeType.E_INK ->
++                0xFF000000.toInt()
+         }
+     }
+ 
+@@ -5571,6 +5829,9 @@ object ThemeColor {
+ 
+             Theme.ThemeType.DARK_CONTRAST ->
+                 support06DarkContrast
++
++            Theme.ThemeType.E_INK ->
++                0xFF000000.toInt()
+         }
+     }
+ 
+@@ -5602,6 +5863,9 @@ object ThemeColor {
+ 
+             Theme.ThemeType.DARK_CONTRAST ->
+                 support07DarkContrast
++
++            Theme.ThemeType.E_INK ->
++                0xFFFFFFFF.toInt()
+         }
+     }
+ 
+@@ -5633,6 +5897,9 @@ object ThemeColor {
+ 
+             Theme.ThemeType.DARK_CONTRAST ->
+                 support08DarkContrast
++
++            Theme.ThemeType.E_INK ->
++                0xFF000000.toInt()
+         }
+     }
+ 
+@@ -5664,6 +5931,9 @@ object ThemeColor {
+ 
+             Theme.ThemeType.DARK_CONTRAST ->
+                 support09DarkContrast
++
++            Theme.ThemeType.E_INK ->
++                0xFF000000.toInt()
+         }
+     }
+ 
+@@ -5695,6 +5965,9 @@ object ThemeColor {
+ 
+             Theme.ThemeType.DARK_CONTRAST ->
+                 support10DarkContrast
++
++            Theme.ThemeType.E_INK ->
++                0xFF000000.toInt()
+         }
+     }
+ 
+@@ -5726,6 +5999,9 @@ object ThemeColor {
+ 
+             Theme.ThemeType.DARK_CONTRAST ->
+                 playerBackground01DarkContrast(podcastColor)
++
++            Theme.ThemeType.E_INK ->
++                0xFFFFFFFF.toInt()
+         }
+     }
+ 
+@@ -5757,6 +6033,9 @@ object ThemeColor {
+ 
+             Theme.ThemeType.DARK_CONTRAST ->
+                 playerBackground02DarkContrast(podcastColor)
++
++            Theme.ThemeType.E_INK ->
++                0xFFFFFFFF.toInt()
+         }
+     }
+ 
+@@ -5788,6 +6067,9 @@ object ThemeColor {
+ 
+             Theme.ThemeType.DARK_CONTRAST ->
+                 playerHighlight01DarkContrast(podcastColor)
++
++            Theme.ThemeType.E_INK ->
++                0xFF000000.toInt()
+         }
+     }
+ 
+@@ -5819,6 +6101,9 @@ object ThemeColor {
+ 
+             Theme.ThemeType.DARK_CONTRAST ->
+                 playerHighlight02DarkContrast(podcastColor)
++
++            Theme.ThemeType.E_INK ->
++                0xFF000000.toInt()
+         }
+     }
+ 
+@@ -5850,6 +6135,9 @@ object ThemeColor {
+ 
+             Theme.ThemeType.DARK_CONTRAST ->
+                 playerHighlight03DarkContrast(podcastColor)
++
++            Theme.ThemeType.E_INK ->
++                0xFF000000.toInt()
+         }
+     }
+ 
+@@ -5881,6 +6169,9 @@ object ThemeColor {
+ 
+             Theme.ThemeType.DARK_CONTRAST ->
+                 playerHighlight04DarkContrast(podcastColor)
++
++            Theme.ThemeType.E_INK ->
++                0xFF000000.toInt()
+         }
+     }
+ 
+@@ -5912,6 +6203,9 @@ object ThemeColor {
+ 
+             Theme.ThemeType.DARK_CONTRAST ->
+                 playerHighlight05DarkContrast(podcastColor)
++
++            Theme.ThemeType.E_INK ->
++                0xFF000000.toInt()
+         }
+     }
+ 
+@@ -5943,6 +6237,9 @@ object ThemeColor {
+ 
+             Theme.ThemeType.DARK_CONTRAST ->
+                 playerHighlight06DarkContrast(podcastColor)
++
++            Theme.ThemeType.E_INK ->
++                0xFF000000.toInt()
+         }
+     }
+ 
+@@ -5974,6 +6271,9 @@ object ThemeColor {
+ 
+             Theme.ThemeType.DARK_CONTRAST ->
+                 playerHighlight07DarkContrast(podcastColor)
++
++            Theme.ThemeType.E_INK ->
++                0xFF000000.toInt()
+         }
+     }
+ 
+@@ -6005,6 +6305,9 @@ object ThemeColor {
+ 
+             Theme.ThemeType.DARK_CONTRAST ->
+                 playerContrast01DarkContrast
++
++            Theme.ThemeType.E_INK ->
++                0xFF000000.toInt()
+         }
+     }
+ 
+@@ -6036,6 +6339,9 @@ object ThemeColor {
+ 
+             Theme.ThemeType.DARK_CONTRAST ->
+                 playerContrast02DarkContrast
++
++            Theme.ThemeType.E_INK ->
++                0xFF222222.toInt()
+         }
+     }
+ 
+@@ -6067,6 +6373,9 @@ object ThemeColor {
+ 
+             Theme.ThemeType.DARK_CONTRAST ->
+                 playerContrast03DarkContrast
++
++            Theme.ThemeType.E_INK ->
++                0xFF333333.toInt()
+         }
+     }
+ 
+@@ -6098,6 +6407,9 @@ object ThemeColor {
+ 
+             Theme.ThemeType.DARK_CONTRAST ->
+                 playerContrast04DarkContrast
++
++            Theme.ThemeType.E_INK ->
++                0xFF555555.toInt()
+         }
+     }
+ 
+@@ -6129,6 +6441,9 @@ object ThemeColor {
+ 
+             Theme.ThemeType.DARK_CONTRAST ->
+                 playerContrast05DarkContrast
++
++            Theme.ThemeType.E_INK ->
++                0xFFCCCCCC.toInt()
+         }
+     }
+ 
+@@ -6160,6 +6475,9 @@ object ThemeColor {
+ 
+             Theme.ThemeType.DARK_CONTRAST ->
+                 playerContrast06DarkContrast
++
++            Theme.ThemeType.E_INK ->
++                0xFFE6E6E6.toInt()
+         }
+     }
+ 
+@@ -6191,6 +6509,9 @@ object ThemeColor {
+ 
+             Theme.ThemeType.DARK_CONTRAST ->
+                 contrast01DarkContrast
++
++            Theme.ThemeType.E_INK ->
++                0xFFFFFFFF.toInt()
+         }
+     }
+ 
+@@ -6222,6 +6543,9 @@ object ThemeColor {
+ 
+             Theme.ThemeType.DARK_CONTRAST ->
+                 contrast02DarkContrast
++
++            Theme.ThemeType.E_INK ->
++                0xFFFFFFFF.toInt()
+         }
+     }
+ 
+@@ -6253,6 +6577,9 @@ object ThemeColor {
+ 
+             Theme.ThemeType.DARK_CONTRAST ->
+                 contrast03DarkContrast
++
++            Theme.ThemeType.E_INK ->
++                0xFFE6E6E6.toInt()
+         }
+     }
+ 
+@@ -6284,6 +6611,9 @@ object ThemeColor {
+ 
+             Theme.ThemeType.DARK_CONTRAST ->
+                 contrast04DarkContrast
++
++            Theme.ThemeType.E_INK ->
++                0xFFCCCCCC.toInt()
+         }
+     }
+ 
+@@ -6315,6 +6645,9 @@ object ThemeColor {
+ 
+             Theme.ThemeType.DARK_CONTRAST ->
+                 filter01DarkContrast
++
++            Theme.ThemeType.E_INK ->
++                0xFF000000.toInt()
+         }
+     }
+ 
+@@ -6346,6 +6679,9 @@ object ThemeColor {
+ 
+             Theme.ThemeType.DARK_CONTRAST ->
+                 filter02DarkContrast
++
++            Theme.ThemeType.E_INK ->
++                0xFF000000.toInt()
+         }
+     }
+ 
+@@ -6377,6 +6713,9 @@ object ThemeColor {
+ 
+             Theme.ThemeType.DARK_CONTRAST ->
+                 filter03DarkContrast
++
++            Theme.ThemeType.E_INK ->
++                0xFF000000.toInt()
+         }
+     }
+ 
+@@ -6408,6 +6747,9 @@ object ThemeColor {
+ 
+             Theme.ThemeType.DARK_CONTRAST ->
+                 filter04DarkContrast
++
++            Theme.ThemeType.E_INK ->
++                0xFF000000.toInt()
+         }
+     }
+ 
+@@ -6439,6 +6781,9 @@ object ThemeColor {
+ 
+             Theme.ThemeType.DARK_CONTRAST ->
+                 filter05DarkContrast
++
++            Theme.ThemeType.E_INK ->
++                0xFF000000.toInt()
+         }
+     }
+ 
+@@ -6470,6 +6815,9 @@ object ThemeColor {
+ 
+             Theme.ThemeType.DARK_CONTRAST ->
+                 filter06DarkContrast
++
++            Theme.ThemeType.E_INK ->
++                0xFF000000.toInt()
+         }
+     }
+ 
+@@ -6501,6 +6849,9 @@ object ThemeColor {
+ 
+             Theme.ThemeType.DARK_CONTRAST ->
+                 filter07DarkContrast
++
++            Theme.ThemeType.E_INK ->
++                0xFF000000.toInt()
+         }
+     }
+ 
+@@ -6532,6 +6883,9 @@ object ThemeColor {
+ 
+             Theme.ThemeType.DARK_CONTRAST ->
+                 filter08DarkContrast
++
++            Theme.ThemeType.E_INK ->
++                0xFF000000.toInt()
+         }
+     }
+ 
+@@ -6563,6 +6917,9 @@ object ThemeColor {
+ 
+             Theme.ThemeType.DARK_CONTRAST ->
+                 filter09DarkContrast
++
++            Theme.ThemeType.E_INK ->
++                0xFF000000.toInt()
+         }
+     }
+ 
+@@ -6594,6 +6951,9 @@ object ThemeColor {
+ 
+             Theme.ThemeType.DARK_CONTRAST ->
+                 filter10DarkContrast
++
++            Theme.ThemeType.E_INK ->
++                0xFF000000.toInt()
+         }
+     }
+ 
+@@ -6625,6 +6985,9 @@ object ThemeColor {
+ 
+             Theme.ThemeType.DARK_CONTRAST ->
+                 filter11DarkContrast
++
++            Theme.ThemeType.E_INK ->
++                0xFF000000.toInt()
+         }
+     }
+ 
+@@ -6656,6 +7019,9 @@ object ThemeColor {
+ 
+             Theme.ThemeType.DARK_CONTRAST ->
+                 filter12DarkContrast
++
++            Theme.ThemeType.E_INK ->
++                0xFF000000.toInt()
+         }
+     }
+ 
+@@ -6687,6 +7053,9 @@ object ThemeColor {
+ 
+             Theme.ThemeType.DARK_CONTRAST ->
+                 veilDarkContrast
++
++            Theme.ThemeType.E_INK ->
++                0x80000000.toInt()
+         }
+     }
+ 
+@@ -6718,6 +7087,9 @@ object ThemeColor {
+ 
+             Theme.ThemeType.DARK_CONTRAST ->
+                 gradient01ADarkContrast
++
++            Theme.ThemeType.E_INK ->
++                0xFF000000.toInt()
+         }
+     }
+ 
+@@ -6749,6 +7121,9 @@ object ThemeColor {
+ 
+             Theme.ThemeType.DARK_CONTRAST ->
+                 gradient01EDarkContrast
++
++            Theme.ThemeType.E_INK ->
++                0xFF000000.toInt()
+         }
+     }
+ 
+@@ -6780,6 +7155,9 @@ object ThemeColor {
+ 
+             Theme.ThemeType.DARK_CONTRAST ->
+                 gradient02ADarkContrast
++
++            Theme.ThemeType.E_INK ->
++                0xFF000000.toInt()
+         }
+     }
+ 
+@@ -6811,6 +7189,9 @@ object ThemeColor {
+ 
+             Theme.ThemeType.DARK_CONTRAST ->
+                 gradient02EDarkContrast
++
++            Theme.ThemeType.E_INK ->
++                0xFF000000.toInt()
+         }
+     }
+ 
+@@ -6842,6 +7223,9 @@ object ThemeColor {
+ 
+             Theme.ThemeType.DARK_CONTRAST ->
+                 gradient03ADarkContrast
++
++            Theme.ThemeType.E_INK ->
++                0xFF000000.toInt()
+         }
+     }
+ 
+@@ -6873,6 +7257,9 @@ object ThemeColor {
+ 
+             Theme.ThemeType.DARK_CONTRAST ->
+                 gradient03EDarkContrast
++
++            Theme.ThemeType.E_INK ->
++                0xFF000000.toInt()
+         }
+     }
+ 
+@@ -6904,6 +7291,9 @@ object ThemeColor {
+ 
+             Theme.ThemeType.DARK_CONTRAST ->
+                 gradient04ADarkContrast
++
++            Theme.ThemeType.E_INK ->
++                0xFF000000.toInt()
+         }
+     }
+ 
+@@ -6935,6 +7325,9 @@ object ThemeColor {
+ 
+             Theme.ThemeType.DARK_CONTRAST ->
+                 gradient04EDarkContrast
++
++            Theme.ThemeType.E_INK ->
++                0xFF000000.toInt()
+         }
+     }
+ 
+@@ -6966,6 +7359,9 @@ object ThemeColor {
+ 
+             Theme.ThemeType.DARK_CONTRAST ->
+                 gradient05ADarkContrast
++
++            Theme.ThemeType.E_INK ->
++                0xFF000000.toInt()
+         }
+     }
+ 
+@@ -6997,6 +7393,9 @@ object ThemeColor {
+ 
+             Theme.ThemeType.DARK_CONTRAST ->
+                 gradient05EDarkContrast
++
++            Theme.ThemeType.E_INK ->
++                0xFF000000.toInt()
+         }
+     }
+ 
+@@ -7028,6 +7427,9 @@ object ThemeColor {
+ 
+             Theme.ThemeType.DARK_CONTRAST ->
+                 imageFilter01DarkContrast
++
++            Theme.ThemeType.E_INK ->
++                0x00FFFFFF.toInt()
+         }
+     }
+ 
+@@ -7059,6 +7461,9 @@ object ThemeColor {
+ 
+             Theme.ThemeType.DARK_CONTRAST ->
+                 imageFilter02DarkContrast
++
++            Theme.ThemeType.E_INK ->
++                0x00FFFFFF.toInt()
+         }
+     }
+ 
+@@ -7090,6 +7495,9 @@ object ThemeColor {
+ 
+             Theme.ThemeType.DARK_CONTRAST ->
+                 imageFilter03DarkContrast
++
++            Theme.ThemeType.E_INK ->
++                0x00FFFFFF.toInt()
+         }
+     }
+ 
+@@ -7121,6 +7529,9 @@ object ThemeColor {
+ 
+             Theme.ThemeType.DARK_CONTRAST ->
+                 imageFilter04DarkContrast
++
++            Theme.ThemeType.E_INK ->
++                0x00FFFFFF.toInt()
+         }
+     }
+ 
+@@ -7152,6 +7563,9 @@ object ThemeColor {
+ 
+             Theme.ThemeType.DARK_CONTRAST ->
+                 category01DarkContrast
++
++            Theme.ThemeType.E_INK ->
++                0xFF000000.toInt()
+         }
+     }
+ 
+@@ -7183,6 +7597,9 @@ object ThemeColor {
+ 
+             Theme.ThemeType.DARK_CONTRAST ->
+                 category02DarkContrast
++
++            Theme.ThemeType.E_INK ->
++                0xFF000000.toInt()
+         }
+     }
+ 
+@@ -7214,6 +7631,9 @@ object ThemeColor {
+ 
+             Theme.ThemeType.DARK_CONTRAST ->
+                 category03DarkContrast
++
++            Theme.ThemeType.E_INK ->
++                0xFF000000.toInt()
+         }
+     }
+ 
+@@ -7245,6 +7665,9 @@ object ThemeColor {
+ 
+             Theme.ThemeType.DARK_CONTRAST ->
+                 category04DarkContrast
++
++            Theme.ThemeType.E_INK ->
++                0xFF000000.toInt()
+         }
+     }
+ 
+@@ -7276,6 +7699,9 @@ object ThemeColor {
+ 
+             Theme.ThemeType.DARK_CONTRAST ->
+                 category05DarkContrast
++
++            Theme.ThemeType.E_INK ->
++                0xFF000000.toInt()
+         }
+     }
+ 
+@@ -7307,6 +7733,9 @@ object ThemeColor {
+ 
+             Theme.ThemeType.DARK_CONTRAST ->
+                 category06DarkContrast
++
++            Theme.ThemeType.E_INK ->
++                0xFF000000.toInt()
+         }
+     }
+ 
+@@ -7338,6 +7767,9 @@ object ThemeColor {
+ 
+             Theme.ThemeType.DARK_CONTRAST ->
+                 category07DarkContrast
++
++            Theme.ThemeType.E_INK ->
++                0xFF000000.toInt()
+         }
+     }
+ 
+@@ -7369,6 +7801,9 @@ object ThemeColor {
+ 
+             Theme.ThemeType.DARK_CONTRAST ->
+                 category08DarkContrast
++
++            Theme.ThemeType.E_INK ->
++                0xFF000000.toInt()
+         }
+     }
+ 
+@@ -7400,6 +7835,9 @@ object ThemeColor {
+ 
+             Theme.ThemeType.DARK_CONTRAST ->
+                 category09DarkContrast
++
++            Theme.ThemeType.E_INK ->
++                0xFF000000.toInt()
+         }
+     }
+ 
+@@ -7431,6 +7869,9 @@ object ThemeColor {
+ 
+             Theme.ThemeType.DARK_CONTRAST ->
+                 category10DarkContrast
++
++            Theme.ThemeType.E_INK ->
++                0xFF000000.toInt()
+         }
+     }
+ 
+@@ -7462,6 +7903,9 @@ object ThemeColor {
+ 
+             Theme.ThemeType.DARK_CONTRAST ->
+                 category11DarkContrast
++
++            Theme.ThemeType.E_INK ->
++                0xFF000000.toInt()
+         }
+     }
+ 
+@@ -7493,6 +7937,9 @@ object ThemeColor {
+ 
+             Theme.ThemeType.DARK_CONTRAST ->
+                 category12DarkContrast
++
++            Theme.ThemeType.E_INK ->
++                0xFF000000.toInt()
+         }
+     }
+ 
+@@ -7524,6 +7971,9 @@ object ThemeColor {
+ 
+             Theme.ThemeType.DARK_CONTRAST ->
+                 category13DarkContrast
++
++            Theme.ThemeType.E_INK ->
++                0xFF000000.toInt()
+         }
+     }
+ 
+@@ -7555,6 +8005,9 @@ object ThemeColor {
+ 
+             Theme.ThemeType.DARK_CONTRAST ->
+                 category14DarkContrast
++
++            Theme.ThemeType.E_INK ->
++                0xFF000000.toInt()
+         }
+     }
+ 
+@@ -7586,6 +8039,9 @@ object ThemeColor {
+ 
+             Theme.ThemeType.DARK_CONTRAST ->
+                 category15DarkContrast
++
++            Theme.ThemeType.E_INK ->
++                0xFF000000.toInt()
+         }
+     }
+ 
+@@ -7617,6 +8073,9 @@ object ThemeColor {
+ 
+             Theme.ThemeType.DARK_CONTRAST ->
+                 category16DarkContrast
++
++            Theme.ThemeType.E_INK ->
++                0xFF000000.toInt()
+         }
+     }
+ 
+@@ -7648,6 +8107,9 @@ object ThemeColor {
+ 
+             Theme.ThemeType.DARK_CONTRAST ->
+                 category17DarkContrast
++
++            Theme.ThemeType.E_INK ->
++                0xFF000000.toInt()
+         }
+     }
+ 
+@@ -7679,6 +8141,9 @@ object ThemeColor {
+ 
+             Theme.ThemeType.DARK_CONTRAST ->
+                 category18DarkContrast
++
++            Theme.ThemeType.E_INK ->
++                0xFF000000.toInt()
+         }
+     }
+ 
+@@ -7710,6 +8175,9 @@ object ThemeColor {
+ 
+             Theme.ThemeType.DARK_CONTRAST ->
+                 category19DarkContrast
++
++            Theme.ThemeType.E_INK ->
++                0xFF000000.toInt()
+         }
+     }
+ }
+diff --git a/modules/services/ui/src/main/res/values/themes_eink.xml b/modules/services/ui/src/main/res/values/themes_eink.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..0588d2c27e861b15d1f464332f0aa1b26c3e215b
+--- /dev/null
++++ b/modules/services/ui/src/main/res/values/themes_eink.xml
+@@ -0,0 +1,120 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <style name="EInk" parent="ThemeLight">
++        <item name="android:windowAnimationStyle">@null</item>
++        <item name="colorControlHighlight">@android:color/transparent</item>
++        <item name="primary_ui_01">#FFFFFF</item>
++        <item name="primary_ui_01_active">#E6E6E6</item>
++        <item name="primary_ui_02">#FFFFFF</item>
++        <item name="primary_ui_02_selected">#E6E6E6</item>
++        <item name="primary_ui_02_active">#E6E6E6</item>
++        <item name="primary_ui_03">#FFFFFF</item>
++        <item name="primary_ui_04">#FFFFFF</item>
++        <item name="primary_ui_05">#000000</item>
++        <item name="primary_ui_05_selected">#000000</item>
++        <item name="primary_ui_06">#FFFFFF</item>
++        <item name="primary_icon_01">#000000</item>
++        <item name="primary_icon_01_active">#000000</item>
++        <item name="primary_icon_02">#222222</item>
++        <item name="primary_icon_02_selected">#000000</item>
++        <item name="primary_icon_02_active">#000000</item>
++        <item name="primary_icon_03">#222222</item>
++        <item name="primary_icon_03_active">#000000</item>
++        <item name="primary_text_01">#000000</item>
++        <item name="primary_text_02">#222222</item>
++        <item name="primary_text_02_selected">#000000</item>
++        <item name="primary_field_01">#FFFFFF</item>
++        <item name="primary_field_01_active">#E6E6E6</item>
++        <item name="primary_field_02">#FFFFFF</item>
++        <item name="primary_field_02_active">#FFFFFF</item>
++        <item name="primary_field_03">#000000</item>
++        <item name="primary_field_03_active">#000000</item>
++        <item name="primary_interactive_01">#000000</item>
++        <item name="primary_interactive_01_hover">#000000</item>
++        <item name="primary_interactive_01_active">#000000</item>
++        <item name="primary_interactive_01_disabled">#888888</item>
++        <item name="primary_interactive_02">#FFFFFF</item>
++        <item name="primary_interactive_02_hover">#E6E6E6</item>
++        <item name="primary_interactive_02_active">#E6E6E6</item>
++        <item name="primary_interactive_03">#000000</item>
++        <item name="secondary_ui_01">#FFFFFF</item>
++        <item name="secondary_ui_02">#000000</item>
++        <item name="secondary_icon_01">#000000</item>
++        <item name="secondary_icon_02">#000000</item>
++        <item name="secondary_text_01">#000000</item>
++        <item name="secondary_text_02">#222222</item>
++        <item name="secondary_field_01">#FFFFFF</item>
++        <item name="secondary_field_01_active">#E6E6E6</item>
++        <item name="secondary_interactive_01">#000000</item>
++        <item name="secondary_interactive_01_hover">#000000</item>
++        <item name="secondary_interactive_01_active">#000000</item>
++        <item name="podcast_interactive_02">#FFFFFF</item>
++        <item name="podcast_interactive_04">#FFFFFF</item>
++        <item name="support_01">#000000</item>
++        <item name="support_02">#000000</item>
++        <item name="support_03">#000000</item>
++        <item name="support_04">#000000</item>
++        <item name="support_05">#000000</item>
++        <item name="support_06">#000000</item>
++        <item name="support_07">#FFFFFF</item>
++        <item name="support_08">#000000</item>
++        <item name="support_09">#000000</item>
++        <item name="support_10">#000000</item>
++        <item name="player_contrast_01">#000000</item>
++        <item name="player_contrast_02">#222222</item>
++        <item name="player_contrast_03">#333333</item>
++        <item name="player_contrast_04">#555555</item>
++        <item name="player_contrast_05">#CCCCCC</item>
++        <item name="player_contrast_06">#E6E6E6</item>
++        <item name="contrast_01">#FFFFFF</item>
++        <item name="contrast_02">#FFFFFF</item>
++        <item name="contrast_03">#E6E6E6</item>
++        <item name="contrast_04">#CCCCCC</item>
++        <item name="filter_01">#000000</item>
++        <item name="filter_02">#000000</item>
++        <item name="filter_03">#000000</item>
++        <item name="filter_04">#000000</item>
++        <item name="filter_05">#000000</item>
++        <item name="filter_06">#000000</item>
++        <item name="filter_07">#000000</item>
++        <item name="filter_08">#000000</item>
++        <item name="filter_09">#000000</item>
++        <item name="filter_10">#000000</item>
++        <item name="filter_11">#000000</item>
++        <item name="filter_12">#000000</item>
++        <item name="veil">#80000000</item>
++        <item name="gradient_01_a">#000000</item>
++        <item name="gradient_01_e">#000000</item>
++        <item name="gradient_02_a">#000000</item>
++        <item name="gradient_02_e">#000000</item>
++        <item name="gradient_03_a">#000000</item>
++        <item name="gradient_03_e">#000000</item>
++        <item name="gradient_04_a">#000000</item>
++        <item name="gradient_04_e">#000000</item>
++        <item name="gradient_05_a">#000000</item>
++        <item name="gradient_05_e">#000000</item>
++        <item name="image_filter_01">#00FFFFFF</item>
++        <item name="image_filter_02">#00FFFFFF</item>
++        <item name="image_filter_03">#00FFFFFF</item>
++        <item name="image_filter_04">#00FFFFFF</item>
++        <item name="category_01">#000000</item>
++        <item name="category_02">#000000</item>
++        <item name="category_03">#000000</item>
++        <item name="category_04">#000000</item>
++        <item name="category_05">#000000</item>
++        <item name="category_06">#000000</item>
++        <item name="category_07">#000000</item>
++        <item name="category_08">#000000</item>
++        <item name="category_09">#000000</item>
++        <item name="category_10">#000000</item>
++        <item name="category_11">#000000</item>
++        <item name="category_12">#000000</item>
++        <item name="category_13">#000000</item>
++        <item name="category_14">#000000</item>
++        <item name="category_15">#000000</item>
++        <item name="category_16">#000000</item>
++        <item name="category_17">#000000</item>
++        <item name="category_18">#000000</item>
++        <item name="category_19">#000000</item>
++    </style>
++</resources>
+diff --git a/scripts/themes/apply_eink_theme_colors.py b/scripts/themes/apply_eink_theme_colors.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..590ec0a8c7baec43fce7732fe48a970db905d9c4
+--- /dev/null
++++ b/scripts/themes/apply_eink_theme_colors.py
+@@ -0,0 +1,123 @@
++#!/usr/bin/env python3
++"""Idempotently applies Theme.ThemeType.E_INK branches to auto-generated ThemeColor.kt.
++
++Usage after rebasing onto upstream Automattic/pocket-casts-android when ThemeColor.kt conflicts:
++    git checkout --theirs modules/services/ui/src/main/java/au/com/shiftyjelly/pocketcasts/ui/theme/ThemeColor.kt
++    python scripts/themes/apply_eink_theme_colors.py
++"""
++
++from pathlib import Path
++import re
++
++REPO_ROOT = Path(__file__).resolve().parents[2]
++THEME_COLOR_KT = (
++    REPO_ROOT
++    / "modules/services/ui/src/main/java/au/com/shiftyjelly/pocketcasts/ui/theme/ThemeColor.kt"
++)
++
++WHITE = "0xFFFFFFFF.toInt()"
++BLACK = "0xFF000000.toInt()"
++CHARCOAL = "0xFF222222.toInt()"
++DARK_GRAY = "0xFF333333.toInt()"
++MID_DARK = "0xFF555555.toInt()"
++LIGHT_GRAY = "0xFFE6E6E6.toInt()"
++TRACK_GRAY = "0xFFCCCCCC.toInt()"
++DISABLED = "0xFF888888.toInt()"
++VEIL = "0x80000000.toInt()"
++TRANSPARENT_WHITE = "0x00FFFFFF.toInt()"
++
++
++def eink_color(fn_name: str) -> str:
++    if fn_name in (
++        "primaryUi01",
++        "primaryUi02",
++        "primaryUi03",
++        "primaryUi04",
++        "primaryUi06",
++        "secondaryUi01",
++        "primaryField01",
++        "primaryField02",
++        "primaryField02Active",
++        "secondaryField01",
++        "primaryInteractive02",
++        "podcastInteractive02",
++        "podcastInteractive04",
++        "support07",
++        "contrast01",
++        "contrast02",
++        "playerBackground01",
++        "playerBackground02",
++    ):
++        return WHITE
++    if fn_name.startswith("podcastUi"):
++        return WHITE
++    if fn_name in (
++        "primaryUi01Active",
++        "primaryUi02Selected",
++        "primaryUi02Active",
++        "primaryField01Active",
++        "secondaryField01Active",
++        "primaryInteractive02Hover",
++        "primaryInteractive02Active",
++        "playerContrast06",
++        "contrast03",
++    ):
++        return LIGHT_GRAY
++    if fn_name in ("playerContrast05", "contrast04"):
++        return TRACK_GRAY
++    if fn_name in (
++        "primaryText02",
++        "secondaryText02",
++        "primaryIcon02",
++        "primaryIcon03",
++        "playerContrast02",
++        "podcastText02",
++    ):
++        return CHARCOAL
++    if fn_name == "playerContrast03":
++        return DARK_GRAY
++    if fn_name == "playerContrast04":
++        return MID_DARK
++    if fn_name == "primaryInteractive01Disabled":
++        return DISABLED
++    if fn_name == "veil":
++        return VEIL
++    if fn_name.startswith("imageFilter"):
++        return TRANSPARENT_WHITE
++    return BLACK
++
++
++def main() -> None:
++    text = THEME_COLOR_KT.read_text(encoding="utf-8")
++    # Strip any prior E_INK branches so the script is 100% idempotent.
++    text = re.sub(
++        r"\r?\n\s*Theme\.ThemeType\.E_INK ->\r?\n\s*[^\r\n]+\r?\n",
++        "\n",
++        text,
++    )
++
++    lines = text.splitlines(keepends=True)
++    out: list[str] = []
++    current_fn: str | None = None
++    count = 0
++    i = 0
++    while i < len(lines):
++        line = lines[i]
++        match = re.search(r"@ColorInt fun (\w+)\(", line)
++        if match:
++            current_fn = match.group(1)
++        out.append(line)
++        if "Theme.ThemeType.DARK_CONTRAST ->" in line and current_fn:
++            i += 1
++            out.append(lines[i])
++            out.append("\n            Theme.ThemeType.E_INK ->\n")
++            out.append(f"                {eink_color(current_fn)}\n")
++            count += 1
++        i += 1
++
++    THEME_COLOR_KT.write_text("".join(out), encoding="utf-8")
++    print(f"Applied Theme.ThemeType.E_INK to {count} functions in {THEME_COLOR_KT.name}")
++
++
++if __name__ == "__main__":
++    main()
+-- 
+2.56.1.windows.1
+

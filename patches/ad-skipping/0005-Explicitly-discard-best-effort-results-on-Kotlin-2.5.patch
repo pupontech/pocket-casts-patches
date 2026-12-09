@@ -1,0 +1,274 @@
+From 995dabc827ca8f9a80a5030912a1db1d7319654e Mon Sep 17 00:00:00 2001
+From: pupontech <50319932+pupontech@users.noreply.github.com>
+Date: Tue, 8 Dec 2026 22:29:49 +0200
+Subject: [PATCH] Explicitly discard best-effort results on Kotlin 2.5
+
+---
+ .../repositories/adskipping/AdSkipAnalysis.kt |  4 ++--
+ .../adskipping/EnglishAdSpeechModel.kt        |  2 +-
+ .../TranscriptClassificationCache.kt          |  2 +-
+ .../audio/AsrChunkCheckpointStore.kt          |  4 ++--
+ .../audio/DownloadedAudioTranscriber.kt       | 24 +++++++++----------
+ .../adskipping/audio/SponsorAudioDecoder.kt   |  2 +-
+ .../adskipping/audio/SponsorInference.kt      |  2 +-
+ .../minuspod/MinusPodAudioResolver.kt         |  8 +++----
+ .../sponsorsieve/FastBertHybridInference.kt   |  8 +++----
+ .../sponsorsieve/SponsorSieveClassifier.kt    |  2 +-
+ .../sponsorsieve/SponsorSieveInference.kt     |  2 +-
+ 11 files changed, 30 insertions(+), 30 deletions(-)
+
+diff --git a/modules/services/repositories/src/main/java/au/com/shiftyjelly/pocketcasts/repositories/adskipping/AdSkipAnalysis.kt b/modules/services/repositories/src/main/java/au/com/shiftyjelly/pocketcasts/repositories/adskipping/AdSkipAnalysis.kt
+index a00431b46dd64dc9788b269c52bf5764864e17b7..0c5d3b46b837d31786ddc90c112f83e597656d6c 100644
+--- a/modules/services/repositories/src/main/java/au/com/shiftyjelly/pocketcasts/repositories/adskipping/AdSkipAnalysis.kt
++++ b/modules/services/repositories/src/main/java/au/com/shiftyjelly/pocketcasts/repositories/adskipping/AdSkipAnalysis.kt
+@@ -686,7 +686,7 @@ class AdSkipAnalysis @Inject constructor(
+         } else {
+             val modelDir = model.directory()
+             val persistTranscript: (DownloadedAudioTranscriber.TranscriptionResult) -> Unit = { fresh ->
+-                runCatching {
++                val _ = runCatching {
+                     AsrTranscriptCache.write(asrCacheEntry, fresh)
+                     AdSkipCache.prune(asrCacheDirectory(), MAX_ASR_CACHE_ENTRIES)
+                 }
+@@ -881,7 +881,7 @@ class AdSkipAnalysis @Inject constructor(
+     }
+ 
+     private fun touchCacheEntry(entry: File) {
+-        runCatching { entry.setLastModified(System.currentTimeMillis()) }
++        val _ = runCatching { entry.setLastModified(System.currentTimeMillis()) }
+     }
+ 
+     private fun isUnderPowerOrThermalPressure(): Boolean {
+diff --git a/modules/services/repositories/src/main/java/au/com/shiftyjelly/pocketcasts/repositories/adskipping/EnglishAdSpeechModel.kt b/modules/services/repositories/src/main/java/au/com/shiftyjelly/pocketcasts/repositories/adskipping/EnglishAdSpeechModel.kt
+index 67d708fdaaf6d6df18f452942e6a231223b65393..24073d1789a89028988358f541f510deab253200 100644
+--- a/modules/services/repositories/src/main/java/au/com/shiftyjelly/pocketcasts/repositories/adskipping/EnglishAdSpeechModel.kt
++++ b/modules/services/repositories/src/main/java/au/com/shiftyjelly/pocketcasts/repositories/adskipping/EnglishAdSpeechModel.kt
+@@ -397,7 +397,7 @@ class EnglishAdSpeechModel @Inject constructor(
+     }
+ 
+     private fun cleanupLegacyVoskModel(root: File) {
+-        runCatching {
++        val _ = runCatching {
+             for (legacyDir in listOf(LEGACY_VOSK_DIRECTORY, LEGACY_GIGASPEECH_DIRECTORY)) {
+                 File(root, legacyDir).deleteRecursively()
+                 File(root, "$legacyDir.zip.part").delete()
+diff --git a/modules/services/repositories/src/main/java/au/com/shiftyjelly/pocketcasts/repositories/adskipping/TranscriptClassificationCache.kt b/modules/services/repositories/src/main/java/au/com/shiftyjelly/pocketcasts/repositories/adskipping/TranscriptClassificationCache.kt
+index 5bd15876ee59323f3fedfef9183675ec17f300ec..e2fb562417c7901779bc24acc2d9eccaed9c6965 100644
+--- a/modules/services/repositories/src/main/java/au/com/shiftyjelly/pocketcasts/repositories/adskipping/TranscriptClassificationCache.kt
++++ b/modules/services/repositories/src/main/java/au/com/shiftyjelly/pocketcasts/repositories/adskipping/TranscriptClassificationCache.kt
+@@ -90,7 +90,7 @@ internal class TranscriptClassificationCache(private val directory: File, privat
+             }
+             try {
+                 val intervals = AdSkipCache.read(entry)?.also {
+-                    runCatching { entry.setLastModified(System.currentTimeMillis()) }
++                    val _ = runCatching { entry.setLastModified(System.currentTimeMillis()) }
+                 } ?: classify()?.also {
+                     AdSkipCache.write(entry, it)
+                     if (writeCount.incrementAndGet() % PRUNE_INTERVAL == 0) {
+diff --git a/modules/services/repositories/src/main/java/au/com/shiftyjelly/pocketcasts/repositories/adskipping/audio/AsrChunkCheckpointStore.kt b/modules/services/repositories/src/main/java/au/com/shiftyjelly/pocketcasts/repositories/adskipping/audio/AsrChunkCheckpointStore.kt
+index 978df8f639eda124b80ce9db0eca5be468d7414d..e99323caa64146ef3ef3eb8f3dd21a13dc850bce 100644
+--- a/modules/services/repositories/src/main/java/au/com/shiftyjelly/pocketcasts/repositories/adskipping/audio/AsrChunkCheckpointStore.kt
++++ b/modules/services/repositories/src/main/java/au/com/shiftyjelly/pocketcasts/repositories/adskipping/audio/AsrChunkCheckpointStore.kt
+@@ -147,7 +147,7 @@ internal class AsrChunkCheckpointStore(
+                     target.delete()
+                     staging.renameTo(target)
+                 }
+-                runCatching { sessionDir.setLastModified(System.currentTimeMillis()) }
++                val _ = runCatching { sessionDir.setLastModified(System.currentTimeMillis()) }
+             } finally {
+                 staging.delete()
+             }
+@@ -174,7 +174,7 @@ internal class AsrChunkCheckpointStore(
+         }
+         val dir = File(rootDir, id)
+         if (dir.isDirectory) {
+-            runCatching { dir.setLastModified(System.currentTimeMillis()) }
++            val _ = runCatching { dir.setLastModified(System.currentTimeMillis()) }
+         }
+         return Session(id, dir)
+     }
+diff --git a/modules/services/repositories/src/main/java/au/com/shiftyjelly/pocketcasts/repositories/adskipping/audio/DownloadedAudioTranscriber.kt b/modules/services/repositories/src/main/java/au/com/shiftyjelly/pocketcasts/repositories/adskipping/audio/DownloadedAudioTranscriber.kt
+index 264de661b73796a97ce017a0dc4f5f1314e7a5f1..09cbb97b752638836f8b368c1da7e0ab0f15f675 100644
+--- a/modules/services/repositories/src/main/java/au/com/shiftyjelly/pocketcasts/repositories/adskipping/audio/DownloadedAudioTranscriber.kt
++++ b/modules/services/repositories/src/main/java/au/com/shiftyjelly/pocketcasts/repositories/adskipping/audio/DownloadedAudioTranscriber.kt
+@@ -224,7 +224,7 @@ object DownloadedAudioTranscriber {
+             return existing
+         }
+         if (existing != null && releaseCoordinator.activeRefCount() <= 1) {
+-            runCatching { existing.recognizer.release() }
++            val _ = runCatching { existing.recognizer.release() }
+         }
+         val tokens = File(modelDir, EnglishAdSpeechModel.TOKENS_FILE).absolutePath
+         val vadPath = File(modelDir, EnglishAdSpeechModel.SILERO_VAD_FILE).absolutePath
+@@ -289,7 +289,7 @@ object DownloadedAudioTranscriber {
+     fun releaseCachedModel() {
+         releaseCoordinator.releaseNowIfIdle {
+             synchronized(modelLock) {
+-                runCatching { cachedEngine?.recognizer?.release() }
++                val _ = runCatching { cachedEngine?.recognizer?.release() }
+                 cachedEngine = null
+             }
+         }
+@@ -537,17 +537,17 @@ object DownloadedAudioTranscriber {
+                     }
+                 }.also { result ->
+                     onTranscriptReady?.invoke(result)
+-                    runCatching { checkpointSession?.deleteAll() }
++                    val _ = runCatching { checkpointSession?.deleteAll() }
+                 }
+             } finally {
+                 for (vad in reusableVads) {
+-                    runCatching { vad?.release() }
++                    val _ = runCatching { vad?.release() }
+                 }
+             }
+         } finally {
+             checkpointSession?.close()
+             if (checkpointStore != null) {
+-                runCatching { checkpointStore.pruneInactive() }
++                val _ = runCatching { checkpointStore.pruneInactive() }
+             }
+         }
+     }
+@@ -648,7 +648,7 @@ object DownloadedAudioTranscriber {
+                         reportChunkProgress(chunk.index, decodedUs)
+                     }
+                     if (checkpointSession != null) {
+-                        runCatching { checkpointSession.write(chunk, result) }
++                        val _ = runCatching { checkpointSession.write(chunk, result) }
+                     }
+                     segmentsByChunk[chunk.index] = result.segments
+                     silenceByChunk[chunk.index] = result.silenceRangesMs
+@@ -890,8 +890,8 @@ object DownloadedAudioTranscriber {
+                 addClippedSilence(range, keepRangeMs, rmsSilenceRanges)
+             }
+         } finally {
+-            runCatching { ownedVad?.release() }
+-            runCatching { codec?.stop() }
++            val _ = runCatching { ownedVad?.release() }
++            val _ = runCatching { codec?.stop() }
+             codec?.release()
+             extractor.release()
+         }
+@@ -1060,8 +1060,8 @@ object DownloadedAudioTranscriber {
+             speechBatcher.flush()
+             silenceOutput += silenceDetector?.finish().orEmpty()
+         } finally {
+-            runCatching { vad?.release() }
+-            runCatching { codec?.stop() }
++            val _ = runCatching { vad?.release() }
++            val _ = runCatching { codec?.stop() }
+             codec?.release()
+             extractor.release()
+         }
+@@ -1206,12 +1206,12 @@ object DownloadedAudioTranscriber {
+     private inline fun <T> withThreadPriority(background: Boolean, block: () -> T): T {
+         if (!background) return block()
+         val previous = runCatching { Process.getThreadPriority(Process.myTid()) }.getOrNull()
+-        runCatching { Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND) }
++        val _ = runCatching { Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND) }
+         return try {
+             block()
+         } finally {
+             if (previous != null) {
+-                runCatching { Process.setThreadPriority(previous) }
++                val _ = runCatching { Process.setThreadPriority(previous) }
+             }
+         }
+     }
+diff --git a/modules/services/repositories/src/main/java/au/com/shiftyjelly/pocketcasts/repositories/adskipping/audio/SponsorAudioDecoder.kt b/modules/services/repositories/src/main/java/au/com/shiftyjelly/pocketcasts/repositories/adskipping/audio/SponsorAudioDecoder.kt
+index b5d9a21e6cdb67b43a9f9581dce3a3b8ca2c8847..3eb35b6c521385a985951e44a893106a5a73c212 100644
+--- a/modules/services/repositories/src/main/java/au/com/shiftyjelly/pocketcasts/repositories/adskipping/audio/SponsorAudioDecoder.kt
++++ b/modules/services/repositories/src/main/java/au/com/shiftyjelly/pocketcasts/repositories/adskipping/audio/SponsorAudioDecoder.kt
+@@ -113,7 +113,7 @@ internal object SponsorAudioDecoder {
+             return total
+         } finally {
+             codec?.let {
+-                runCatching { it.stop() }
++                val _ = runCatching { it.stop() }
+                 it.release()
+             }
+             extractor.release()
+diff --git a/modules/services/repositories/src/main/java/au/com/shiftyjelly/pocketcasts/repositories/adskipping/audio/SponsorInference.kt b/modules/services/repositories/src/main/java/au/com/shiftyjelly/pocketcasts/repositories/adskipping/audio/SponsorInference.kt
+index 3ed4eec9549006f802350508ae61f97c553ea46d..f502272f9f447414f2d4bf41e239012cd077caf1 100644
+--- a/modules/services/repositories/src/main/java/au/com/shiftyjelly/pocketcasts/repositories/adskipping/audio/SponsorInference.kt
++++ b/modules/services/repositories/src/main/java/au/com/shiftyjelly/pocketcasts/repositories/adskipping/audio/SponsorInference.kt
+@@ -31,7 +31,7 @@ internal class SponsorInference(
+         setInterOpNumThreads(1)
+         setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT)
+         setMemoryPatternOptimization(true)
+-        runCatching { addConfigEntry("session.intra_op.allow_spinning", "0") }
++        val _ = runCatching { addConfigEntry("session.intra_op.allow_spinning", "0") }
+     }
+     private val encoder = try {
+         environment.createSession(File(directory, "sensevoice_encoder.onnx").absolutePath, options)
+diff --git a/modules/services/repositories/src/main/java/au/com/shiftyjelly/pocketcasts/repositories/adskipping/minuspod/MinusPodAudioResolver.kt b/modules/services/repositories/src/main/java/au/com/shiftyjelly/pocketcasts/repositories/adskipping/minuspod/MinusPodAudioResolver.kt
+index 017158f54542d5d26b28496736d77c8858bfa863..ced6c77736555fc83774e65e2ff740d488100302 100644
+--- a/modules/services/repositories/src/main/java/au/com/shiftyjelly/pocketcasts/repositories/adskipping/minuspod/MinusPodAudioResolver.kt
++++ b/modules/services/repositories/src/main/java/au/com/shiftyjelly/pocketcasts/repositories/adskipping/minuspod/MinusPodAudioResolver.kt
+@@ -455,10 +455,10 @@ class MinusPodAudioResolver internal constructor(
+         private fun newSafeDocumentBuilder() = DocumentBuilderFactory.newInstance().apply {
+             isNamespaceAware = false
+             isExpandEntityReferences = false
+-            runCatching { setFeature("http://apache.org/xml/features/disallow-doctype-decl", true) }
+-            runCatching { setFeature("http://xml.org/sax/features/external-general-entities", false) }
+-            runCatching { setFeature("http://xml.org/sax/features/external-parameter-entities", false) }
+-            runCatching { setFeature("http://apache.org/xml/features/nonvalidating/load-external-dtd", false) }
++            val _ = runCatching { setFeature("http://apache.org/xml/features/disallow-doctype-decl", true) }
++            val _ = runCatching { setFeature("http://xml.org/sax/features/external-general-entities", false) }
++            val _ = runCatching { setFeature("http://xml.org/sax/features/external-parameter-entities", false) }
++            val _ = runCatching { setFeature("http://apache.org/xml/features/nonvalidating/load-external-dtd", false) }
+         }.newDocumentBuilder()
+ 
+         private fun firstChildElement(parent: Element, tagName: String): Element? {
+diff --git a/modules/services/repositories/src/main/java/au/com/shiftyjelly/pocketcasts/repositories/adskipping/sponsorsieve/FastBertHybridInference.kt b/modules/services/repositories/src/main/java/au/com/shiftyjelly/pocketcasts/repositories/adskipping/sponsorsieve/FastBertHybridInference.kt
+index b9d1a95fa1926e4526b6b71bdcea30432861cc09..5fd9e3ee381c466685803888e66e9bc6bdfdd517 100644
+--- a/modules/services/repositories/src/main/java/au/com/shiftyjelly/pocketcasts/repositories/adskipping/sponsorsieve/FastBertHybridInference.kt
++++ b/modules/services/repositories/src/main/java/au/com/shiftyjelly/pocketcasts/repositories/adskipping/sponsorsieve/FastBertHybridInference.kt
+@@ -257,13 +257,13 @@ internal class FastBertHybridInference(
+         setInterOpNumThreads(1)
+         setOptimizationLevel(optLevel)
+         setMemoryPatternOptimization(true)
+-        runCatching { addConfigEntry("session.intra_op.allow_spinning", "0") }
+-        runCatching { addConfigEntry("session.inter_op.allow_spinning", "0") }
++        val _ = runCatching { addConfigEntry("session.intra_op.allow_spinning", "0") }
++        val _ = runCatching { addConfigEntry("session.inter_op.allow_spinning", "0") }
+     }
+ 
+     override fun close() {
+-        runCatching { verifierSession.close() }
+-        runCatching { tinySession.close() }
++        val _ = runCatching { verifierSession.close() }
++        val _ = runCatching { tinySession.close() }
+     }
+ 
+     companion object {
+diff --git a/modules/services/repositories/src/main/java/au/com/shiftyjelly/pocketcasts/repositories/adskipping/sponsorsieve/SponsorSieveClassifier.kt b/modules/services/repositories/src/main/java/au/com/shiftyjelly/pocketcasts/repositories/adskipping/sponsorsieve/SponsorSieveClassifier.kt
+index dc3525729e6fb2277a6891d17ba0f6f7d1c2171f..e8c7d21a1720e4e3a3d6da0f689175d5ef165587 100644
+--- a/modules/services/repositories/src/main/java/au/com/shiftyjelly/pocketcasts/repositories/adskipping/sponsorsieve/SponsorSieveClassifier.kt
++++ b/modules/services/repositories/src/main/java/au/com/shiftyjelly/pocketcasts/repositories/adskipping/sponsorsieve/SponsorSieveClassifier.kt
+@@ -301,7 +301,7 @@ internal fun File.matchesCacheMarker(expected: String): Boolean = isFile &&
+     runCatching { readText() == expected }.getOrDefault(false)
+ 
+ internal fun File.writeCacheMarker(contents: String) {
+-    runCatching {
++    val _ = runCatching {
+         val staged = File.createTempFile("sponsorsieve-marker-", ".part", parentFile)
+         try {
+             staged.writeText(contents)
+diff --git a/modules/services/repositories/src/main/java/au/com/shiftyjelly/pocketcasts/repositories/adskipping/sponsorsieve/SponsorSieveInference.kt b/modules/services/repositories/src/main/java/au/com/shiftyjelly/pocketcasts/repositories/adskipping/sponsorsieve/SponsorSieveInference.kt
+index f420b58e1fdb85640ea64b76de401dc5b9ed7967..c4607a768b07ec16fe896ce21d7dc8f192e02261 100644
+--- a/modules/services/repositories/src/main/java/au/com/shiftyjelly/pocketcasts/repositories/adskipping/sponsorsieve/SponsorSieveInference.kt
++++ b/modules/services/repositories/src/main/java/au/com/shiftyjelly/pocketcasts/repositories/adskipping/sponsorsieve/SponsorSieveInference.kt
+@@ -295,7 +295,7 @@ internal class SponsorSieveInference(
+             options.addConfigEntry("session.intra_op.allow_spinning", "0")
+             options.addConfigEntry("session.inter_op.allow_spinning", "0")
+             if (enableXnnpack) {
+-                runCatching { options.addXnnpack(mapOf("intra_op_num_threads" to "2")) }
++                val _ = runCatching { options.addXnnpack(mapOf("intra_op_num_threads" to "2")) }
+             }
+             if (optimizedOutput != null) {
+                 options.setOptimizedModelFilePath(optimizedOutput.absolutePath)
+-- 
+2.56.1.windows.1
+

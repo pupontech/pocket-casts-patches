@@ -1,0 +1,812 @@
+From 4f4036b6b75376eac3987d396cad17cd1b6db2d3 Mon Sep 17 00:00:00 2001
+From: pupontech <50319932+pupontech@users.noreply.github.com>
+Date: Wed, 9 Dec 2026 12:32:27 +0200
+Subject: [PATCH] Prefer MinusPod for phone downloads and streams
+
+---
+ docs/ad-skipping-models.md                    |   8 +-
+ .../main/res/values/strings_ad_skipping.xml   |   2 +-
+ .../adskipping/AdSkipPlaybackController.kt    |  21 ++-
+ .../adskipping/AdSkipScanWorker.kt            |   2 +
+ .../minuspod/MinusPodAudioResolver.kt         |  14 +-
+ .../minuspod/MinusPodEpisodeDownload.kt       |  73 +++++++++++
+ .../download/DownloadEpisodeWorker.kt         |  32 +++--
+ .../download/EpisodeDownloader.kt             |  24 +++-
+ .../download/FixDownloadsWorker.kt            |  38 ++++--
+ .../repositories/file/FileStorage.kt          |   8 +-
+ .../repositories/playback/PlaybackManager.kt  |  12 +-
+ .../AdSkipPlaybackControllerTest.kt           |  35 ++++-
+ .../minuspod/MinusPodAudioResolverTest.kt     |  10 +-
+ .../minuspod/MinusPodEpisodeDownloadTest.kt   | 122 ++++++++++++++++++
+ 14 files changed, 342 insertions(+), 59 deletions(-)
+ create mode 100644 modules/services/repositories/src/main/java/au/com/shiftyjelly/pocketcasts/repositories/adskipping/minuspod/MinusPodEpisodeDownload.kt
+ create mode 100644 modules/services/repositories/src/test/java/au/com/shiftyjelly/pocketcasts/repositories/adskipping/minuspod/MinusPodEpisodeDownloadTest.kt
+
+diff --git a/docs/ad-skipping-models.md b/docs/ad-skipping-models.md
+index 02c2fbdb1657a603227b9823753c70b66fa73a01..878bf29c93b92d16acd5eb0a74fadb9a72afd610 100644
+--- a/docs/ad-skipping-models.md
++++ b/docs/ad-skipping-models.md
+@@ -6,12 +6,12 @@ Hybrid Fast is the daily-driver build. This guide records the models it uses, th
+ 
+ ---
+ 
+-## 1. Hybrid Fast and optional MinusPod streaming
++## 1. Hybrid Fast and optional MinusPod audio
+ 
+ The current recommended daily-driver build combines:
+ 
+ 1. **Optional MinusPod Transparent Audio Proxy (Settings → Playback → Ad skipping):**
+-   - When configured with a self-hosted MinusPod server (`https://` anywhere, or `http://` on a LAN hostname or a private address, including a Tailscale IP) and feed key, Pocket Casts transparently resolves matched episodes to MinusPod's pre-cut ad-free audio for local phone streaming. The stream keeps the Pocket Casts episode identity. Resume points and bookmarks use the active audio timeline and can shift when switching between a cut stream and the publisher's audio.
++   - When configured with a self-hosted MinusPod server (`https://` anywhere, or `http://` on a LAN hostname or a private address, including a Tailscale IP) and feed key, Pocket Casts transparently resolves matched episodes to MinusPod's pre-cut ad-free audio for phone streams and downloads. Audio selection keeps the Pocket Casts episode identity. Resume points and bookmarks use the active audio timeline and can shift when switching between a cut stream and the publisher's audio.
+    - Preserves RSS enclosure MIME types (`audio/mpeg`, `audio/mp4`, `audio/ogg`, etc.) instead of forcing MP3, and suppresses publisher chapters and local ad-skip intervals on the cut timeline.
+    - Always fails open to original Pocket Casts audio on timeout, network failure, or unprocessed episodes (when "Only use processed episodes" is enabled).
+ 2. **Hybrid Fast Local Pipeline (`-PsponsorHybridFast=true`, `61.36 MiB` total generated assets):**
+@@ -109,7 +109,7 @@ The 10-layer D1080 candidate has an 85.78 MiB INT8 graph. The earlier Tier 2 BER
+ 
+ 1. **MinusPod Transparent Proxy (if configured & matched):**
+    - **Streaming:** `PlaybackManager.applyStreamOverride` delegates to `AdSkipPlaybackController.applyMinusPodStreamOverride`, swapping `overrideStreamUrl` + preserved RSS MIME type and suppressing original-timeline ad-skipping (`AdSkipScanSource.MINUS_POD`).
+-   - The resolver uses a ranged GET to check that audio is available. A missing match, rejected redirect, or unsuccessful audio response selects the publisher stream and its normal ad-skip analysis. Downloads use the publisher enclosure and Hybrid Fast.
++   - The resolver uses a ranged GET to check that audio is available. A missing match, rejected redirect, or unsuccessful transfer selects the publisher audio and its normal Hybrid Fast path. A MinusPod stream that fails with a media I/O error retries once on the publisher stream. A saved MinusPod file carries its source in the filename so offline playback skips publisher chapter and ad timestamps.
+ 2. **Metadata Fast Path (non-MinusPod episodes):** Sponsor chapters + show-notes timestamps.
+ 3. **Transcript Path (non-MinusPod streams & downloads with transcripts):**
+    - `Hybrid Fast`: `FastBertHybridClassifier` (`Tiny → MiniLM-6L`).
+@@ -129,7 +129,7 @@ Use the same public URL that the server advertises in its modified OPML so the R
+ 
+ Stream a matching episode that MinusPod has processed. The player status shows **MinusPod ? Ad-free audio**.
+ Turning on **Only expose processed episodes** on the MinusPod server keeps unfinished items out of its feeds. The app also checks the enclosure before using it.
+-This setting applies when opening a local phone stream. To change the audio source for an active episode, reopen playback.
++This setting applies when opening a local phone stream or starting a new phone download. Existing downloaded files keep their source until you remove and download them again.
+ 
+ ## 6. Building locally
+ 
+diff --git a/modules/services/localization/src/main/res/values/strings_ad_skipping.xml b/modules/services/localization/src/main/res/values/strings_ad_skipping.xml
+index 492fbdc90d40392c2902a76174eddca975c2b1d7..0829b363d55006f97982edceff2f604c1fc6e09c 100644
+--- a/modules/services/localization/src/main/res/values/strings_ad_skipping.xml
++++ b/modules/services/localization/src/main/res/values/strings_ad_skipping.xml
+@@ -63,7 +63,7 @@
+     <string name="ad_skip_source_minuspod" translatable="false">MinusPod</string>
+     <string name="ad_skip_minuspod_active">MinusPod · Ad-free audio</string>
+     <string name="settings_minuspod_title">MinusPod ad-free audio</string>
+-    <string name="settings_minuspod_summary">Play processed MinusPod audio when streaming a matching episode.</string>
++    <string name="settings_minuspod_summary">Use processed MinusPod audio for matching streams and downloads when available.</string>
+     <string name="settings_minuspod_base_url_title">MinusPod server URL</string>
+     <string name="settings_minuspod_base_url_hint">https://minuspod.example.com</string>
+     <string name="settings_minuspod_base_url_not_set">Not set</string>
+diff --git a/modules/services/repositories/src/main/java/au/com/shiftyjelly/pocketcasts/repositories/adskipping/AdSkipPlaybackController.kt b/modules/services/repositories/src/main/java/au/com/shiftyjelly/pocketcasts/repositories/adskipping/AdSkipPlaybackController.kt
+index de38acb9858401007307ebd7460b366c84568d17..39d786bd956f6efd9454a43c0d5c13810c690e9c 100644
+--- a/modules/services/repositories/src/main/java/au/com/shiftyjelly/pocketcasts/repositories/adskipping/AdSkipPlaybackController.kt
++++ b/modules/services/repositories/src/main/java/au/com/shiftyjelly/pocketcasts/repositories/adskipping/AdSkipPlaybackController.kt
+@@ -1,6 +1,7 @@
+ package au.com.shiftyjelly.pocketcasts.repositories.adskipping
+ 
+ import android.content.Context
++import androidx.media3.common.PlaybackException
+ import au.com.shiftyjelly.pocketcasts.coroutines.di.ApplicationScope
+ import au.com.shiftyjelly.pocketcasts.models.entity.BaseEpisode
+ import au.com.shiftyjelly.pocketcasts.models.entity.PodcastEpisode
+@@ -9,6 +10,7 @@ import au.com.shiftyjelly.pocketcasts.models.to.Chapters
+ import au.com.shiftyjelly.pocketcasts.repositories.adskipping.audio.DownloadedAudioTranscriber
+ import au.com.shiftyjelly.pocketcasts.repositories.adskipping.audio.SponsorSkipperAudio
+ import au.com.shiftyjelly.pocketcasts.repositories.adskipping.minuspod.MinusPodAudioResolver
++import au.com.shiftyjelly.pocketcasts.repositories.adskipping.minuspod.isMinusPodDownload
+ import au.com.shiftyjelly.pocketcasts.repositories.adskipping.sponsorsieve.SponsorSieveClassifier
+ import au.com.shiftyjelly.pocketcasts.repositories.playback.PlaybackState
+ import au.com.shiftyjelly.pocketcasts.repositories.playback.Player
+@@ -188,8 +190,8 @@ class AdSkipPlaybackController @Inject constructor(
+         if (activeMinusPodStreamUuid == episode.uuid) {
+             activeMinusPodStreamUuid = null
+         }
+-        if (isCastConnected || Util.getAppPlatform(application) != AppPlatform.Phone) return false
+-        val resolved = minusPodAudioResolver.resolveStreamAudio(episode) ?: return false
++        if (isCastConnected || episode.isDownloaded || Util.getAppPlatform(application) != AppPlatform.Phone) return false
++        val resolved = minusPodAudioResolver.resolveEpisodeAudio(episode) ?: return false
+         LogBuffer.i(LogBuffer.TAG_PLAYBACK, "Streaming MinusPod ad-free audio for episode ${episode.uuid}")
+         episode.overrideStreamUrl = resolved.url
+         episode.overrideStreamContentType = resolved.mimeType
+@@ -197,8 +199,21 @@ class AdSkipPlaybackController @Inject constructor(
+         return true
+     }
+ 
++    fun takeMinusPodStreamFallback(episode: BaseEpisode?, errorCode: Int?): Boolean {
++        if (episode == null || episode.isDownloaded || episode.uuid != activeMinusPodStreamUuid || errorCode == null) return false
++        if (errorCode !in PlaybackException.ERROR_CODE_IO_UNSPECIFIED..PlaybackException.ERROR_CODE_IO_READ_POSITION_OUT_OF_RANGE) return false
++        activeMinusPodStreamUuid = null
++        return true
++    }
++
+     fun isMinusPodAudio(episode: BaseEpisode?): Boolean {
+-        return episode != null && episode.uuid == activeMinusPodStreamUuid
++        if (episode == null) return false
++        val player = host?.currentPlayer()
++        return if (player?.isStreaming ?: !episode.isDownloaded) {
++            episode.uuid == activeMinusPodStreamUuid
++        } else {
++            isMinusPodDownload(episode.uuid, player?.filePath ?: episode.downloadedFilePath)
++        }
+     }
+ 
+     @Synchronized
+diff --git a/modules/services/repositories/src/main/java/au/com/shiftyjelly/pocketcasts/repositories/adskipping/AdSkipScanWorker.kt b/modules/services/repositories/src/main/java/au/com/shiftyjelly/pocketcasts/repositories/adskipping/AdSkipScanWorker.kt
+index 3b0eebaa93535ef1c8d2c6fcc3b12076710e6a58..9237386e220476490a647cfbb4445e9f912c04c3 100644
+--- a/modules/services/repositories/src/main/java/au/com/shiftyjelly/pocketcasts/repositories/adskipping/AdSkipScanWorker.kt
++++ b/modules/services/repositories/src/main/java/au/com/shiftyjelly/pocketcasts/repositories/adskipping/AdSkipScanWorker.kt
+@@ -13,6 +13,7 @@ import androidx.work.Operation
+ import androidx.work.WorkManager
+ import androidx.work.WorkerParameters
+ import au.com.shiftyjelly.pocketcasts.repositories.adskipping.audio.SponsorSkipperAudio
++import au.com.shiftyjelly.pocketcasts.repositories.adskipping.minuspod.isMinusPodDownload
+ import au.com.shiftyjelly.pocketcasts.repositories.adskipping.sponsorsieve.SponsorSieveClassifier
+ import au.com.shiftyjelly.pocketcasts.repositories.podcast.EpisodeManager
+ import au.com.shiftyjelly.pocketcasts.repositories.podcast.PodcastManager
+@@ -46,6 +47,7 @@ class AdSkipScanWorker @AssistedInject constructor(
+         val episodeUuid = inputData.getString(EPISODE_UUID_KEY) ?: return Result.success()
+         val podcastUuid = inputData.getString(PODCAST_UUID_KEY)
+         val filePath = inputData.getString(FILE_PATH_KEY) ?: return Result.success()
++        if (isMinusPodDownload(episodeUuid, filePath)) return Result.success()
+         if (!FeatureFlag.isEnabled(Feature.LOCAL_DOWNLOAD_AD_SKIP)) return Result.success()
+         if (!podcastUuid.isNullOrBlank() && adSkipPreferences.getPodcastMode(podcastUuid) == PodcastAdSkipMode.OFF) {
+             Timber.i("AdSkipScanWorker: skipping scan for %s (podcast override OFF)", episodeUuid)
+diff --git a/modules/services/repositories/src/main/java/au/com/shiftyjelly/pocketcasts/repositories/adskipping/minuspod/MinusPodAudioResolver.kt b/modules/services/repositories/src/main/java/au/com/shiftyjelly/pocketcasts/repositories/adskipping/minuspod/MinusPodAudioResolver.kt
+index ced6c77736555fc83774e65e2ff740d488100302..af891ef2484577303c380e87a92407d53b4940b1 100644
+--- a/modules/services/repositories/src/main/java/au/com/shiftyjelly/pocketcasts/repositories/adskipping/minuspod/MinusPodAudioResolver.kt
++++ b/modules/services/repositories/src/main/java/au/com/shiftyjelly/pocketcasts/repositories/adskipping/minuspod/MinusPodAudioResolver.kt
+@@ -50,7 +50,7 @@ import timber.log.Timber
+ class MinusPodAudioResolver internal constructor(
+     private val adSkipPreferences: AdSkipPreferences,
+     private val findPodcastByUuid: suspend (String) -> Podcast?,
+-    private val httpClient: Lazy<Call.Factory>,
++    internal val mediaClient: Lazy<Call.Factory>,
+     private val clockMs: () -> Long,
+     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+ ) {
+@@ -62,7 +62,7 @@ class MinusPodAudioResolver internal constructor(
+     ) : this(
+         adSkipPreferences = adSkipPreferences,
+         findPodcastByUuid = { uuid -> podcastManager.get().findPodcastByUuid(uuid) },
+-        httpClient = Lazy { httpClient.get().newBuilder().followRedirects(false).build() },
++        mediaClient = Lazy { httpClient.get().newBuilder().followRedirects(false).build() },
+         clockMs = System::currentTimeMillis,
+         ioDispatcher = Dispatchers.IO,
+     )
+@@ -116,9 +116,9 @@ class MinusPodAudioResolver internal constructor(
+         rssCache.clear()
+     }
+ 
+-    /** Thin hook for PlaybackManager/AdSkipPlaybackController: resolves a streaming episode via MinusPod. */
+-    suspend fun resolveStreamAudio(episode: BaseEpisode): ResolvedAudio? {
+-        if (episode !is PodcastEpisode || episode.isDownloaded || !episode.isAudio) return null
++    /** Resolves a usable MinusPod enclosure for playback or download. */
++    suspend fun resolveEpisodeAudio(episode: BaseEpisode): ResolvedAudio? {
++        if (episode !is PodcastEpisode || !episode.isAudio) return null
+         val config = adSkipPreferences.getMinusPodConfig()
+         if (!config.isConfigured) return null
+         val podcast = findPodcastByUuid(episode.podcastUuid)
+@@ -150,7 +150,7 @@ class MinusPodAudioResolver internal constructor(
+                 } catch (e: CancellationException) {
+                     throw e
+                 } catch (_: Exception) {
+-                    Timber.d("MinusPod audio resolution failed; using the original stream")
++                    Timber.d("MinusPod audio resolution failed; using publisher audio")
+                     null
+                 }
+             }
+@@ -225,7 +225,7 @@ class MinusPodAudioResolver internal constructor(
+     }
+ 
+     private suspend fun <T> execute(request: Request, readResponse: (Response) -> T): T {
+-        val call = httpClient.get().newCall(request)
++        val call = mediaClient.get().newCall(request)
+         return suspendCancellableCoroutine { continuation ->
+             continuation.invokeOnCancellation { call.cancel() }
+             call.enqueue(
+diff --git a/modules/services/repositories/src/main/java/au/com/shiftyjelly/pocketcasts/repositories/adskipping/minuspod/MinusPodEpisodeDownload.kt b/modules/services/repositories/src/main/java/au/com/shiftyjelly/pocketcasts/repositories/adskipping/minuspod/MinusPodEpisodeDownload.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..e9e4677b8de613b154ff0740f3256be7995b0e67
+--- /dev/null
++++ b/modules/services/repositories/src/main/java/au/com/shiftyjelly/pocketcasts/repositories/adskipping/minuspod/MinusPodEpisodeDownload.kt
+@@ -0,0 +1,73 @@
++package au.com.shiftyjelly.pocketcasts.repositories.adskipping.minuspod
++
++import android.content.Context
++import au.com.shiftyjelly.pocketcasts.models.entity.BaseEpisode
++import au.com.shiftyjelly.pocketcasts.models.entity.PodcastEpisode
++import au.com.shiftyjelly.pocketcasts.repositories.download.EpisodeDownloader
++import au.com.shiftyjelly.pocketcasts.repositories.file.FileStorage
++import au.com.shiftyjelly.pocketcasts.utils.AppPlatform
++import au.com.shiftyjelly.pocketcasts.utils.Util
++import dagger.hilt.android.qualifiers.ApplicationContext
++import java.io.File
++import java.io.IOException
++import java.io.InterruptedIOException
++import javax.inject.Inject
++import kotlinx.coroutines.runBlocking
++
++class MinusPodEpisodeDownload @Inject constructor(
++    @ApplicationContext private val context: Context,
++    private val resolver: MinusPodAudioResolver,
++    private val fileStorage: FileStorage,
++) {
++    /** A null result selects the normal publisher download path in the worker. */
++    internal fun downloadIfAvailable(
++        episode: BaseEpisode,
++        downloader: EpisodeDownloader,
++        isStopped: () -> Boolean,
++        isOutOfStorage: (Throwable) -> Boolean,
++    ): EpisodeDownloader.Result? {
++        if (episode !is PodcastEpisode || Util.getAppPlatform(context) != AppPlatform.Phone || isStopped()) return null
++        val audio = runBlocking { resolver.resolveEpisodeAudio(episode) } ?: return null
++        if (isStopped()) return null
++
++        val source = episode.copy(downloadUrl = audio.url, fileType = audio.mimeType, sizeInBytes = 0L)
++        val file = fileStorage.getOrCreatePodcastEpisodeFile(source)?.asMinusPodFile() ?: return null
++        // Publish the source-marked filename only after a complete transfer.
++        val stagingFile = file.resolveSibling(".${file.name}.part")
++        val result = downloader.download(
++            episode = source,
++            downloadFile = stagingFile,
++            tempFile = fileStorage.getOrCreatePodcastEpisodeTempFile(source).asMinusPodFile(),
++            httpClient = resolver.mediaClient,
++            requireAudio = true,
++        )
++        return when (result) {
++            is EpisodeDownloader.Result.Success -> {
++                if (!isStopped() && stagingFile.renameTo(file)) {
++                    EpisodeDownloader.Result.Success(file)
++                } else {
++                    stagingFile.delete()
++                    val error = if (isStopped()) InterruptedIOException("Download stopped") else IOException("Could not save MinusPod audio")
++                    EpisodeDownloader.Result.ExceptionFailure(error)
++                }
++            }
++
++            is EpisodeDownloader.Result.ExceptionFailure -> when {
++                isStopped() -> EpisodeDownloader.Result.ExceptionFailure(InterruptedIOException("Download stopped"))
++                isOutOfStorage(result.throwable) -> result
++                result.throwable is IOException -> null
++                else -> EpisodeDownloader.Result.ExceptionFailure(IOException("MinusPod download failed"))
++            }
++
++            is EpisodeDownloader.Result.Failure -> if (isStopped()) result else null
++        }
++    }
++}
++
++private const val MINUSPOD_FILE_SUFFIX = ".minuspod"
++
++internal fun File.asMinusPodFile(): File = resolveSibling("$nameWithoutExtension$MINUSPOD_FILE_SUFFIX.$extension")
++
++internal fun File.minusPodEpisodeUuid(): String? = nameWithoutExtension.takeIf { it.endsWith(MINUSPOD_FILE_SUFFIX) }?.removeSuffix(MINUSPOD_FILE_SUFFIX)
++
++internal fun isMinusPodDownload(episodeUuid: String, filePath: String?): Boolean = filePath != null && File(filePath).minusPodEpisodeUuid() == episodeUuid
+diff --git a/modules/services/repositories/src/main/java/au/com/shiftyjelly/pocketcasts/repositories/download/DownloadEpisodeWorker.kt b/modules/services/repositories/src/main/java/au/com/shiftyjelly/pocketcasts/repositories/download/DownloadEpisodeWorker.kt
+index b5b4bb73eaf182131e64eb2f7ddacd5114a9ff34..4297cc309912dae7f326e2938dece2c791d7bf9d 100644
+--- a/modules/services/repositories/src/main/java/au/com/shiftyjelly/pocketcasts/repositories/download/DownloadEpisodeWorker.kt
++++ b/modules/services/repositories/src/main/java/au/com/shiftyjelly/pocketcasts/repositories/download/DownloadEpisodeWorker.kt
+@@ -23,6 +23,7 @@ import au.com.shiftyjelly.pocketcasts.models.entity.BaseEpisode
+ import au.com.shiftyjelly.pocketcasts.models.entity.PodcastEpisode
+ import au.com.shiftyjelly.pocketcasts.models.entity.UserEpisode
+ import au.com.shiftyjelly.pocketcasts.repositories.adskipping.AdSkipScanWorker
++import au.com.shiftyjelly.pocketcasts.repositories.adskipping.minuspod.MinusPodEpisodeDownload
+ import au.com.shiftyjelly.pocketcasts.repositories.download.DownloadEpisodeWorker.Companion.WORKER_TAG
+ import au.com.shiftyjelly.pocketcasts.repositories.download.DownloadNotificationObserver.NotificationJob
+ import au.com.shiftyjelly.pocketcasts.repositories.file.FileStorage
+@@ -39,6 +40,7 @@ import dagger.assisted.Assisted
+ import dagger.assisted.AssistedInject
+ import java.io.File
+ import java.io.IOException
++import java.io.InterruptedIOException
+ import java.net.SocketException
+ import java.net.SocketTimeoutException
+ import java.net.UnknownHostException
+@@ -92,6 +94,7 @@ class DownloadEpisodeWorker @AssistedInject constructor(
+     private val progressCache: DownloadProgressCache,
+     private val notificationObserver: DownloadNotificationObserver,
+     private val episodeDurationFixer: EpisodeDurationFixer,
++    private val minusPodEpisodeDownload: MinusPodEpisodeDownload,
+ ) : Worker(context, params) {
+     private val args = inputData.toArgs()
+ 
+@@ -106,6 +109,7 @@ class DownloadEpisodeWorker @AssistedInject constructor(
+         waitForWifi = args.waitForWifi,
+         onCall = { call ->
+             downloadCall = call
++            if (isStopped) call.cancel()
+         },
+         onResponse = { response ->
+             downloadError.httpStatusCode = response.code
+@@ -122,7 +126,8 @@ class DownloadEpisodeWorker @AssistedInject constructor(
+     )
+ 
+     private var notificationJob: NotificationJob? = null
+-    private var downloadCall: Call? = null
++
++    @Volatile private var downloadCall: Call? = null
+ 
+     override fun doWork(): Result {
+         if (!isStopped) {
+@@ -134,20 +139,21 @@ class DownloadEpisodeWorker @AssistedInject constructor(
+                 // Block the work until the state is dispatched to keep it consistent
+                 dispatchProgressData(isWorkExecuting = true).get()
+ 
+-                var episode = getEpisodeOrThrow()
++                val episode = getEpisodeOrThrow()
+                 prepareForegroundNotification(episode)
+ 
+-                episode = refreshDownloadUrlOrThrow(episode)
+-                resolvedEpisode = episode
+-                val downloadFile = getDownloadFileOrThrow(episode)
+-                val tempFile = fileStorage.getOrCreatePodcastEpisodeTempFile(episode)
+-
+-                val downloadResult = downloader.download(
+-                    episode = episode,
+-                    downloadFile = downloadFile,
+-                    tempFile = tempFile,
++                minusPodEpisodeDownload.downloadIfAvailable(episode, downloader, { isStopped }, { it.isOutOfStorage() })?.let {
++                    return@measureTimedValue it
++                }
++                if (isStopped) throw InterruptedIOException("Download stopped")
++
++                val publisherEpisode = refreshDownloadUrlOrThrow(episode)
++                resolvedEpisode = publisherEpisode
++                downloader.download(
++                    episode = publisherEpisode,
++                    downloadFile = getDownloadFileOrThrow(publisherEpisode),
++                    tempFile = fileStorage.getOrCreatePodcastEpisodeTempFile(publisherEpisode),
+                 )
+-                downloadResult
+             } catch (e: Throwable) {
+                 DownloadResult.ExceptionFailure(e)
+             }
+@@ -160,7 +166,7 @@ class DownloadEpisodeWorker @AssistedInject constructor(
+         return when (val result = timedValue.value) {
+             is DownloadResult.Success -> {
+                 resolvedEpisode?.let { episodeDurationFixer.fixMissingDuration(it, result.file) }
+-                if (resolvedEpisode?.isAudio != false) {
++                if (resolvedEpisode?.isAudio == true) {
+                     AdSkipScanWorker.enqueue(context, args.episodeUuid, result.file.path, args.podcastUuid)
+                 }
+                 val data = Data.Builder()
+diff --git a/modules/services/repositories/src/main/java/au/com/shiftyjelly/pocketcasts/repositories/download/EpisodeDownloader.kt b/modules/services/repositories/src/main/java/au/com/shiftyjelly/pocketcasts/repositories/download/EpisodeDownloader.kt
+index 62ce606c92185ad5158f4800c043dcd59047a0f1..47106e7c3d0aa67e809988240d5d26baafc12602 100644
+--- a/modules/services/repositories/src/main/java/au/com/shiftyjelly/pocketcasts/repositories/download/EpisodeDownloader.kt
++++ b/modules/services/repositories/src/main/java/au/com/shiftyjelly/pocketcasts/repositories/download/EpisodeDownloader.kt
+@@ -54,9 +54,15 @@ internal class EpisodeDownloader(
+     private val onComplete: (DownloadProgress?, fileSize: Long) -> Unit = { _, _ -> },
+ ) {
+     @WorkerThread
+-    fun download(episode: BaseEpisode, downloadFile: File, tempFile: File): Result {
++    fun download(
++        episode: BaseEpisode,
++        downloadFile: File,
++        tempFile: File,
++        httpClient: Lazy<Call.Factory> = this.httpClient,
++        requireAudio: Boolean = false,
++    ): Result {
+         val result = try {
+-            downloadOrThrow(episode, downloadFile, tempFile)
++            downloadOrThrow(episode, downloadFile, tempFile, httpClient, requireAudio)
+         } catch (error: Throwable) {
+             Result.ExceptionFailure(error)
+         }
+@@ -73,7 +79,13 @@ internal class EpisodeDownloader(
+         return result
+     }
+ 
+-    private fun downloadOrThrow(episode: BaseEpisode, downloadFile: File, tempFile: File): Result {
++    private fun downloadOrThrow(
++        episode: BaseEpisode,
++        downloadFile: File,
++        tempFile: File,
++        httpClient: Lazy<Call.Factory>,
++        requireAudio: Boolean,
++    ): Result {
+         val downloadUrl = episode.downloadUrl?.toHttpUrlOrNull()
+         if (downloadUrl == null) {
+             return Result.InvalidDownloadUrl(episode.downloadUrl)
+@@ -95,12 +107,12 @@ internal class EpisodeDownloader(
+             }
+ 
+             val contentType = response.header("Content-Type")
+-            if (contentType.isInvalidContentType()) {
+-                return Result.InvalidContentType(contentType)
++            if (contentType.isInvalidContentType() || (requireAudio && contentType?.startsWith("audio/", ignoreCase = true) != true)) {
++                return Result.InvalidContentType(contentType.orEmpty())
+             }
+ 
+             response.downloadProgressSource(episode).readTo(tempFile)
+-            val bytesDownloaded = progressCache.progressFlow(episode.uuid).value?.downloadedByteCount ?: 0
++            val bytesDownloaded = tempFile.length()
+             val isValidFileSize = when (episode) {
+                 is PodcastEpisode -> bytesDownloaded >= minContentLength
+                 is UserEpisode -> true
+diff --git a/modules/services/repositories/src/main/java/au/com/shiftyjelly/pocketcasts/repositories/download/FixDownloadsWorker.kt b/modules/services/repositories/src/main/java/au/com/shiftyjelly/pocketcasts/repositories/download/FixDownloadsWorker.kt
+index f756efe2858b77feb729c2de78991e90330618d1..3fbc1d220671dd3858400aa5e3f493a261da02a3 100644
+--- a/modules/services/repositories/src/main/java/au/com/shiftyjelly/pocketcasts/repositories/download/FixDownloadsWorker.kt
++++ b/modules/services/repositories/src/main/java/au/com/shiftyjelly/pocketcasts/repositories/download/FixDownloadsWorker.kt
+@@ -15,6 +15,7 @@ import androidx.work.WorkManager
+ import androidx.work.WorkerParameters
+ import au.com.shiftyjelly.pocketcasts.models.entity.PodcastEpisode
+ import au.com.shiftyjelly.pocketcasts.preferences.Settings
++import au.com.shiftyjelly.pocketcasts.repositories.adskipping.minuspod.minusPodEpisodeUuid
+ import au.com.shiftyjelly.pocketcasts.repositories.file.FileStorage
+ import au.com.shiftyjelly.pocketcasts.repositories.notification.NotificationHelper
+ import au.com.shiftyjelly.pocketcasts.repositories.podcast.EpisodeManager
+@@ -23,6 +24,7 @@ import com.automattic.eventhorizon.SettingsStorageFixDownloadedFilesEndEvent
+ import com.automattic.eventhorizon.SettingsStorageFixDownloadedFilesStartEvent
+ import dagger.assisted.Assisted
+ import dagger.assisted.AssistedInject
++import java.io.File
+ import kotlinx.coroutines.flow.fold
+ import kotlinx.coroutines.flow.onEach
+ import au.com.shiftyjelly.pocketcasts.images.R as IR
+@@ -53,22 +55,30 @@ class FixDownloadsWorker @AssistedInject constructor(
+         return Result.success()
+     }
+ 
+-    private suspend fun fixDownloads(episodeCount: Int) = episodeManager
+-        .getAllPodcastEpisodes(pageLimit = 10_000)
+-        .onEach { (_, index) -> updateProgressNotification(progress = index + 1, total = episodeCount) }
+-        .fold(0) { fixedCount, (episode, _) ->
+-            val path = findExpectedDownloadPath(episode)
+-            if (path != null && path != episode.downloadedFilePath) {
+-                episodeManager.updateDownloadFilePathBlocking(episode, path, markAsDownloaded = true)
+-                fixedCount + 1
+-            } else {
+-                fixedCount
++    private suspend fun fixDownloads(episodeCount: Int): Int {
++        val minusPodFiles = fileStorage.getOrCreateEpisodesDir()?.listFiles().orEmpty()
++            .filter(File::isFile)
++            .mapNotNull { file -> file.minusPodEpisodeUuid()?.let { uuid -> uuid to file } }
++            .toMap()
++        return episodeManager
++            .getAllPodcastEpisodes(pageLimit = 10_000)
++            .onEach { (_, index) -> updateProgressNotification(progress = index + 1, total = episodeCount) }
++            .fold(0) { fixedCount, (episode, _) ->
++                val path = findExpectedDownloadPath(episode, minusPodFiles[episode.uuid])
++                if (path != null && path != episode.downloadedFilePath) {
++                    episodeManager.updateDownloadFilePathBlocking(episode, path, markAsDownloaded = true)
++                    fixedCount + 1
++                } else {
++                    fixedCount
++                }
+             }
+-        }
++    }
+ 
+-    private fun findExpectedDownloadPath(episode: PodcastEpisode) = fileStorage.getOrCreatePodcastEpisodeFile(episode)
+-        ?.takeIf { file -> file.exists() && file.isFile }
+-        ?.absolutePath
++    private fun findExpectedDownloadPath(episode: PodcastEpisode, minusPodFile: File?): String? {
++        val current = episode.downloadedFilePath?.let(::File)
++        return current?.takeIf(File::isFile)?.absolutePath ?: minusPodFile?.absolutePath
++            ?: fileStorage.getOrCreatePodcastEpisodeFile(episode)?.takeIf(File::isFile)?.absolutePath
++    }
+ 
+     private suspend fun initializeForegroundInfo(totalEpisodeCount: Int) {
+         val notificationId = Settings.NotificationId.FIX_DOWNLOADS.value
+diff --git a/modules/services/repositories/src/main/java/au/com/shiftyjelly/pocketcasts/repositories/file/FileStorage.kt b/modules/services/repositories/src/main/java/au/com/shiftyjelly/pocketcasts/repositories/file/FileStorage.kt
+index 439fb5c21bb1381a35786e69987fe0037e5c9b3f..c9354045f991f773906d2055752f379dd8221aa8 100644
+--- a/modules/services/repositories/src/main/java/au/com/shiftyjelly/pocketcasts/repositories/file/FileStorage.kt
++++ b/modules/services/repositories/src/main/java/au/com/shiftyjelly/pocketcasts/repositories/file/FileStorage.kt
+@@ -6,6 +6,7 @@ import au.com.shiftyjelly.pocketcasts.models.entity.PodcastEpisode
+ import au.com.shiftyjelly.pocketcasts.models.entity.UserEpisode
+ import au.com.shiftyjelly.pocketcasts.models.type.EpisodeDownloadStatus
+ import au.com.shiftyjelly.pocketcasts.preferences.Settings
++import au.com.shiftyjelly.pocketcasts.repositories.adskipping.minuspod.minusPodEpisodeUuid
+ import au.com.shiftyjelly.pocketcasts.repositories.podcast.EpisodeManager
+ import au.com.shiftyjelly.pocketcasts.utils.FileUtil
+ import au.com.shiftyjelly.pocketcasts.utils.log.LogBuffer
+@@ -199,7 +200,9 @@ open class FileStorage @Inject constructor(
+         }
+     }
+ 
+-    private fun Array<out File>.matchWithFileNames() = map { file -> file to FileUtil.getFileNameWithoutExtension(file) }
++    private fun Array<out File>.matchWithFileNames() = map { file ->
++        file to (file.minusPodEpisodeUuid() ?: FileUtil.getFileNameWithoutExtension(file))
++    }
+ 
+     private fun List<Pair<File, String>>.filterInvalidFileNames() = filter { (_, fileName) -> fileName.length >= UUID_LENGTH }
+ 
+@@ -279,7 +282,8 @@ open class FileStorage @Inject constructor(
+     }
+ 
+     private fun Sequence<Pair<File, Int>>.toFileNameUuids() = mapNotNull { (file, dotPosition) ->
+-        file.name.substring(0, dotPosition).takeIf { it.length != UUID_LENGTH }?.let { uuid -> file to uuid }
++        val uuid = file.minusPodEpisodeUuid() ?: file.name.substring(0, dotPosition).takeIf { it.length != UUID_LENGTH }
++        uuid?.let { file to it }
+     }
+ 
+     private fun Flow<Pair<File, String>>.toMatchingEpisodes(episodeManager: EpisodeManager) = mapNotNull { (file, uuid) ->
+diff --git a/modules/services/repositories/src/main/java/au/com/shiftyjelly/pocketcasts/repositories/playback/PlaybackManager.kt b/modules/services/repositories/src/main/java/au/com/shiftyjelly/pocketcasts/repositories/playback/PlaybackManager.kt
+index fadbe3fee99ab43d4b833cc868d6364984d44521..ccd48bdc43dbe798f533396afd48ee56bce6d7c8 100644
+--- a/modules/services/repositories/src/main/java/au/com/shiftyjelly/pocketcasts/repositories/playback/PlaybackManager.kt
++++ b/modules/services/repositories/src/main/java/au/com/shiftyjelly/pocketcasts/repositories/playback/PlaybackManager.kt
+@@ -500,10 +500,10 @@ open class PlaybackManager @Inject constructor(
+         return playbackStateRelay.blockingFirst().isPlaying
+     }
+ 
+-    private suspend fun applyStreamOverride(episode: BaseEpisode) {
++    private suspend fun applyStreamOverride(episode: BaseEpisode, allowMinusPod: Boolean) {
+         episode.overrideStreamUrl = null
+         episode.overrideStreamContentType = null
+-        if (adSkipController.applyMinusPodStreamOverride(episode, castManager.isConnected())) {
++        if (allowMinusPod && adSkipController.applyMinusPodStreamOverride(episode, castManager.isConnected())) {
+             _streamHlsAvailable.value = false
+             return
+         }
+@@ -1595,6 +1595,11 @@ open class PlaybackManager @Inject constructor(
+         mediaSessionManager.isSwitchingPlayer = false
+         settings.recordErrorSession()
+         val episode = getCurrentEpisode()
++        if (adSkipController.takeMinusPodStreamFallback(episode, event.error?.errorCode)) {
++            forcePlayerSwitch = true
++            loadCurrentEpisode(play = isPlaying(), forceStream = true, sourceView = lastPlaybackSource ?: SourceView.UNKNOWN, allowMinusPod = false)
++            return
++        }
+ 
+         try {
+             val output = StringBuilder("Playback error: ")
+@@ -2252,6 +2257,7 @@ open class PlaybackManager @Inject constructor(
+         showedStreamWarning: Boolean = false,
+         forceStream: Boolean = false,
+         sourceView: SourceView = SourceView.UNKNOWN,
++        allowMinusPod: Boolean = true,
+     ) {
+         // make sure we have the most recent copy from the database
+         val episode = when (val currentUpNextEpisode = upNextQueue.currentEpisode) {
+@@ -2317,7 +2323,7 @@ open class PlaybackManager @Inject constructor(
+         }
+ 
+         // Resolve the HLS alternate enclosure so streamUrl reflects the stream that will play.
+-        applyStreamOverride(episode)
++        applyStreamOverride(episode, allowMinusPod)
+ 
+         if (videoStreamPreferred && episode.uuid != videoStreamPreferredEpisodeUuid) {
+             videoStreamPreferred = false
+diff --git a/modules/services/repositories/src/test/java/au/com/shiftyjelly/pocketcasts/repositories/adskipping/AdSkipPlaybackControllerTest.kt b/modules/services/repositories/src/test/java/au/com/shiftyjelly/pocketcasts/repositories/adskipping/AdSkipPlaybackControllerTest.kt
+index 092cfe590031a86a8595b81d04092a92702abd73..1dddef5b05d74c131fb291d48617f731469fa155 100644
+--- a/modules/services/repositories/src/test/java/au/com/shiftyjelly/pocketcasts/repositories/adskipping/AdSkipPlaybackControllerTest.kt
++++ b/modules/services/repositories/src/test/java/au/com/shiftyjelly/pocketcasts/repositories/adskipping/AdSkipPlaybackControllerTest.kt
+@@ -3,6 +3,7 @@ package au.com.shiftyjelly.pocketcasts.repositories.adskipping
+ import android.content.Context
+ import android.content.pm.ApplicationInfo
+ import android.content.pm.PackageManager
++import androidx.media3.common.PlaybackException
+ import au.com.shiftyjelly.pocketcasts.models.entity.PodcastEpisode
+ import au.com.shiftyjelly.pocketcasts.models.to.Chapter
+ import au.com.shiftyjelly.pocketcasts.models.to.Chapters
+@@ -476,7 +477,7 @@ class AdSkipPlaybackControllerTest {
+             title = "Test",
+             publishedDate = java.util.Date(),
+         )
+-        whenever(resolver.resolveStreamAudio(realEpisode)).thenReturn(
++        whenever(resolver.resolveEpisodeAudio(realEpisode)).thenReturn(
+             MinusPodAudioResolver.ResolvedAudio(
+                 url = "https://minuspod.example.com/ep.m4a?key=k",
+                 mimeType = "audio/mp4",
+@@ -502,6 +503,37 @@ class AdSkipPlaybackControllerTest {
+         )
+     }
+ 
++    @Test
++    fun minusPodDownloadSuppressesPublisherTimelineWithoutAnActiveStream() = runTest {
++        val file = temporaryFolder.newFile("episode.minuspod.mp3")
++        val fixture = fixture(backgroundScope, file = file)
++
++        assertTrue(fixture.controller.isMinusPodAudio(fixture.episode))
++        assertTrue(fixture.controller.applySponsorChapters(sponsorChapters(10, 60)).isEmpty())
++        assertFalse(fixture.controller.takeMinusPodStreamFallback(fixture.episode, PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS))
++        fixture.controller.prepare(fixture.episode, isCastConnected = false)
++        runCurrent()
++        verify(fixture.analysis, never()).fastAnalysis(any(), any(), any(), anyOrNull(), any(), any(), any(), any(), any())
++        val status = fixture.controller.adSkipStatus.value as AdSkipUiStatus.Ready
++        assertEquals(AdSkipScanSource.MINUS_POD, status.scanSource)
++    }
++
++    @Test
++    fun minusPodStreamFallsBackOnceForMediaIoErrors() = runTest {
++        val episode = PodcastEpisode(uuid = "episode", publishedDate = java.util.Date())
++        val resolver = mock<MinusPodAudioResolver>()
++        whenever(resolver.resolveEpisodeAudio(episode)).thenReturn(
++            MinusPodAudioResolver.ResolvedAudio("https://minuspod.example.com/episode.mp3", "audio/mpeg"),
++        )
++        val fixture = fixture(backgroundScope, episodeOverride = episode, minusPodResolver = resolver)
++        assertTrue(fixture.controller.applyMinusPodStreamOverride(episode, isCastConnected = false))
++
++        assertFalse(fixture.controller.takeMinusPodStreamFallback(episode, PlaybackException.ERROR_CODE_DECODING_FAILED))
++        assertTrue(fixture.controller.takeMinusPodStreamFallback(episode, PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS))
++        assertFalse(fixture.controller.takeMinusPodStreamFallback(episode, PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS))
++        assertFalse(fixture.controller.isMinusPodAudio(episode))
++    }
++
+     private suspend fun fixture(
+         scope: CoroutineScope,
+         file: File? = null,
+@@ -527,6 +559,7 @@ class AdSkipPlaybackControllerTest {
+         }
+         val player = mock<Player>()
+         whenever(player.filePath).thenReturn(file?.absolutePath)
++        whenever(player.isStreaming).thenReturn(file == null)
+         val host = mock<AdSkipPlaybackController.Host>()
+         whenever(host.getCurrentEpisode()).thenReturn(episode)
+         whenever(host.currentPlayer()).thenReturn(player)
+diff --git a/modules/services/repositories/src/test/java/au/com/shiftyjelly/pocketcasts/repositories/adskipping/minuspod/MinusPodAudioResolverTest.kt b/modules/services/repositories/src/test/java/au/com/shiftyjelly/pocketcasts/repositories/adskipping/minuspod/MinusPodAudioResolverTest.kt
+index 2f29ce5c55528164802c6cd623eddc88d8419502..65fef9ade9c63435d081a77d36f4b16b4e8ec0d1 100644
+--- a/modules/services/repositories/src/test/java/au/com/shiftyjelly/pocketcasts/repositories/adskipping/minuspod/MinusPodAudioResolverTest.kt
++++ b/modules/services/repositories/src/test/java/au/com/shiftyjelly/pocketcasts/repositories/adskipping/minuspod/MinusPodAudioResolverTest.kt
+@@ -91,7 +91,7 @@ class MinusPodAudioResolverTest {
+         val resolver = MinusPodAudioResolver(
+             adSkipPreferences = prefs,
+             findPodcastByUuid = { null },
+-            httpClient = Lazy {
++            mediaClient = Lazy {
+                 fakeCallFactory { url ->
+                     requests++
+                     when {
+@@ -142,7 +142,7 @@ class MinusPodAudioResolverTest {
+         val resolver = MinusPodAudioResolver(
+             adSkipPreferences = prefs,
+             findPodcastByUuid = { null },
+-            httpClient = Lazy {
++            mediaClient = Lazy {
+                 fakeCallFactory { url ->
+                     when {
+                         url.contains("/opml/modified.opml") -> 200 to sampleOpml
+@@ -190,7 +190,7 @@ class MinusPodAudioResolverTest {
+         val resolver = MinusPodAudioResolver(
+             adSkipPreferences = prefs,
+             findPodcastByUuid = { null },
+-            httpClient = Lazy {
++            mediaClient = Lazy {
+                 fakeCallFactory { url ->
+                     when {
+                         url.contains("/opml/modified.opml") -> 200 to sampleOpml
+@@ -229,7 +229,7 @@ class MinusPodAudioResolverTest {
+         val resolver = MinusPodAudioResolver(
+             adSkipPreferences = prefs,
+             findPodcastByUuid = { null },
+-            httpClient = Lazy { fakeCallFactory { 503 to "unavailable" } },
++            mediaClient = Lazy { fakeCallFactory { 503 to "unavailable" } },
+             clockMs = { 1_000_000L },
+             ioDispatcher = Dispatchers.Unconfined,
+         )
+@@ -245,7 +245,7 @@ class MinusPodAudioResolverTest {
+         val resolver = MinusPodAudioResolver(
+             adSkipPreferences = prefs,
+             findPodcastByUuid = { null },
+-            httpClient = Lazy { fakeCallFactory { 200 to sampleOpml } },
++            mediaClient = Lazy { fakeCallFactory { 200 to sampleOpml } },
+             clockMs = { 1_000_000L },
+             ioDispatcher = Dispatchers.Unconfined,
+         )
+diff --git a/modules/services/repositories/src/test/java/au/com/shiftyjelly/pocketcasts/repositories/adskipping/minuspod/MinusPodEpisodeDownloadTest.kt b/modules/services/repositories/src/test/java/au/com/shiftyjelly/pocketcasts/repositories/adskipping/minuspod/MinusPodEpisodeDownloadTest.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..420b74fcb47cddd946c6137cde11b36312251b09
+--- /dev/null
++++ b/modules/services/repositories/src/test/java/au/com/shiftyjelly/pocketcasts/repositories/adskipping/minuspod/MinusPodEpisodeDownloadTest.kt
+@@ -0,0 +1,122 @@
++package au.com.shiftyjelly.pocketcasts.repositories.adskipping.minuspod
++
++import android.content.Context
++import android.content.pm.ApplicationInfo
++import android.content.pm.PackageManager
++import au.com.shiftyjelly.pocketcasts.models.entity.PodcastEpisode
++import au.com.shiftyjelly.pocketcasts.repositories.download.DownloadProgressCache
++import au.com.shiftyjelly.pocketcasts.repositories.download.EpisodeDownloader
++import au.com.shiftyjelly.pocketcasts.repositories.file.FileStorage
++import dagger.Lazy
++import java.io.File
++import java.util.Date
++import kotlinx.coroutines.runBlocking
++import mockwebserver3.MockResponse
++import mockwebserver3.MockWebServer
++import okhttp3.Call
++import okhttp3.OkHttpClient
++import org.junit.Assert.assertEquals
++import org.junit.Assert.assertFalse
++import org.junit.Assert.assertNull
++import org.junit.Assert.assertTrue
++import org.junit.Rule
++import org.junit.Test
++import org.junit.rules.TemporaryFolder
++import org.mockito.kotlin.any
++import org.mockito.kotlin.mock
++import org.mockito.kotlin.never
++import org.mockito.kotlin.verify
++import org.mockito.kotlin.whenever
++
++class MinusPodEpisodeDownloadTest {
++    @get:Rule
++    val tempDir = TemporaryFolder()
++
++    private val publisherEpisode = PodcastEpisode(
++        uuid = "episode",
++        downloadUrl = "https://publisher.example.com/episode.mp3",
++        publishedDate = Date(),
++    )
++
++    @Test
++    fun `records the MinusPod source in the completed audio filename`() = MockWebServer().use { server ->
++        val fixture = fixture(server)
++        server.enqueue(MockResponse.Builder().addHeader("Content-Type", "audio/mp4").body("processed audio").build())
++
++        val result = fixture.download() as EpisodeDownloader.Result.Success
++
++        assertEquals("episode.minuspod.mp4", result.file.name)
++        assertEquals("processed audio", result.file.readText())
++        assertTrue(isMinusPodDownload(publisherEpisode.uuid, result.file.absolutePath))
++        assertFalse(isMinusPodDownload("another-episode", result.file.absolutePath))
++        assertFalse(isMinusPodDownload(publisherEpisode.uuid, fixture.publisherFile.absolutePath))
++        assertFalse(fixture.tempFile.asMinusPodFile().exists())
++        assertEquals("https://publisher.example.com/episode.mp3", publisherEpisode.downloadUrl)
++    }
++
++    @Test
++    fun `selects the publisher path when the enclosure is missing or redirects`() = MockWebServer().use { server ->
++        val fixture = fixture(server)
++        server.enqueue(MockResponse(code = 404))
++        assertNull(fixture.download())
++
++        server.enqueue(MockResponse.Builder().code(302).addHeader("Location", "/publisher.mp3").build())
++        assertNull(fixture.download())
++
++        assertEquals(2, server.requestCount)
++        assertFalse(fixture.publisherFile.resolveSibling("episode.minuspod.mp4").exists())
++        assertFalse(fixture.tempFile.asMinusPodFile().exists())
++    }
++
++    @Test
++    fun `does not create a download when either source selection is cancelled or there is no match`() = MockWebServer().use { server ->
++        val fixture = fixture(server, matches = false)
++        assertNull(fixture.download(isStopped = { true }))
++        verify(fixture.resolver, never()).mediaClient
++        assertNull(fixture.download())
++        assertEquals(0, server.requestCount)
++    }
++
++    private fun fixture(server: MockWebServer, matches: Boolean = true): Fixture {
++        server.start()
++        val context = mock<Context>()
++        val packageManager = mock<PackageManager>()
++        whenever(context.packageManager).thenReturn(packageManager)
++        whenever(context.packageName).thenReturn("test")
++        whenever(packageManager.getApplicationInfo("test", PackageManager.GET_META_DATA)).thenReturn(mock<ApplicationInfo>())
++
++        val mediaClient = OkHttpClient.Builder().followRedirects(false).build()
++        val resolver = mock<MinusPodAudioResolver>()
++        whenever(resolver.mediaClient).thenReturn(Lazy<Call.Factory> { mediaClient })
++        if (matches) {
++            runBlocking {
++                whenever(resolver.resolveEpisodeAudio(publisherEpisode)).thenReturn(
++                    MinusPodAudioResolver.ResolvedAudio(server.url("/processed.m4a").toString(), "audio/mp4"),
++                )
++            }
++        }
++        val fileStorage = mock<FileStorage>()
++        val publisherFile = File(tempDir.root, "episode.mp4")
++        val tempFile = File(tempDir.root, "staging.mp4")
++        whenever(fileStorage.getOrCreatePodcastEpisodeFile(any())).thenReturn(publisherFile)
++        whenever(fileStorage.getOrCreatePodcastEpisodeTempFile(any())).thenReturn(tempFile)
++        val coordinator = MinusPodEpisodeDownload(context, resolver, fileStorage)
++        val downloader = EpisodeDownloader(
++            httpClient = { error("Publisher downloads are handled by the worker") },
++            progressCache = DownloadProgressCache(),
++            minContentLength = 1,
++        )
++        return Fixture(resolver, publisherFile, tempFile) { isStopped ->
++            coordinator.downloadIfAvailable(publisherEpisode, downloader, isStopped, isOutOfStorage = { false })
++        }
++    }
++
++    private class Fixture(
++        val resolver: MinusPodAudioResolver,
++        val publisherFile: File,
++        val tempFile: File,
++        private val attempt: (() -> Boolean) -> EpisodeDownloader.Result?,
++    ) {
++        fun download(isStopped: () -> Boolean = { false }) = attempt(isStopped)
++    }
++}
+-- 
+2.56.1.windows.1
+
