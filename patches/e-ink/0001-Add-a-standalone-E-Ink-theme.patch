@@ -1,6 +1,6 @@
-From a67342d30e8f2e6bfaaef0003f7480e331e5cf0c Mon Sep 17 00:00:00 2001
+From d03d48ed25a02f9e13126b90ebfb88a83598551f Mon Sep 17 00:00:00 2001
 From: pupontech <50319932+pupontech@users.noreply.github.com>
-Date: Tue, 8 Dec 2026 21:39:00 +0200
+Date: Wed, 16 Dec 2026 19:27:30 +0200
 Subject: [PATCH] Add a standalone E-Ink theme
 
 ---
@@ -61,10 +61,10 @@ index bc673bcb6e4f6a6ddf44d42925debd3ab476b148..2910f7ba7b94afe5b2023340ee4cf738
                  else -> ThemeColor.primaryUi04(field)
              }
 diff --git a/modules/features/player/src/main/java/au/com/shiftyjelly/pocketcasts/player/view/PlayerContainerFragment.kt b/modules/features/player/src/main/java/au/com/shiftyjelly/pocketcasts/player/view/PlayerContainerFragment.kt
-index 7add5cc3357a7012a790077ae1091644379f5f32..2e348edd472e65ad5b25e8067a71d03078b04aad 100644
+index 359a81567e6e3207c2946142c1026af442aaef14..3a087f2bc0e34f4cd682c16ee41ad2fc5eed1f67 100644
 --- a/modules/features/player/src/main/java/au/com/shiftyjelly/pocketcasts/player/view/PlayerContainerFragment.kt
 +++ b/modules/features/player/src/main/java/au/com/shiftyjelly/pocketcasts/player/view/PlayerContainerFragment.kt
-@@ -245,6 +245,7 @@ class PlayerContainerFragment :
+@@ -246,6 +246,7 @@ class PlayerContainerFragment :
              val upNextDrawable: Drawable? = AppCompatResources.getDrawable(binding.upNextButton.context, drawableId)
              binding.upNextButton.setImageDrawable(upNextDrawable)
              binding.countText.text = if (upNextCount == 0) "" else upNextCount.coerceAtMost(Settings.UP_NEXT_BADGE_MAX_COUNT).toString()

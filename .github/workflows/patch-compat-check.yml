@@ -1,0 +1,109 @@
+name: Patch compatibility check
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: '0 8 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  replay-pinned-base:
+    name: Replay on pinned base (${{ matrix.mode }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        mode:
+          - e-ink
+          - ad-skipping
+          - minuspod
+          - both
+          - e-ink minuspod
+          - ad-skipping minuspod
+          - all
+    steps:
+      - name: Check out patch repository
+        uses: actions/checkout@v4
+
+      - name: Clone upstream at the pinned base
+        run: |
+          git clone --quiet https://github.com/Automattic/pocket-casts-android.git upstream
+          cd upstream
+          git checkout --quiet "$(cat ../UPSTREAM_BASE)"
+
+      - name: Apply patches
+        working-directory: upstream
+        run: bash ../apply.sh "${{ matrix.mode }}"
+
+      - name: Verify clean diff
+        working-directory: upstream
+        run: |
+          base="$(cat ../UPSTREAM_BASE)"
+          git diff --check "$base..HEAD"
+
+      - name: Verify isolation
+        working-directory: upstream
+        run: |
+          mode="${{ matrix.mode }}"
+          if [[ "$mode" == "ad-skipping" || "$mode" == "both" ]]; then
+            if git grep -q -i minuspod -- modules/; then
+              echo "FAIL: MinusPod references found in ad-skipping-only tree" >&2
+              git grep -i minuspod -- modules/
+              exit 1
+            fi
+          fi
+          if [[ "$mode" == "minuspod" || "$mode" == "e-ink minuspod" ]]; then
+            if git grep -q -i adskip -- modules/; then
+              echo "FAIL: ad-skipping references found in minuspod-only tree" >&2
+              git grep -i adskip -- modules/
+              exit 1
+            fi
+          fi
+          echo "Isolation check passed for: $mode"
+
+  compat-upstream-main:
+    name: Compatibility with upstream main (diagnostic)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out patch repository
+        uses: actions/checkout@v4
+
+      - name: Clone latest upstream main
+        run: git clone --quiet https://github.com/Automattic/pocket-casts-android.git upstream-main
+
+      - name: Replay each patch set on latest main
+        working-directory: upstream-main
+        continue-on-error: true
+        run: |
+          report="/tmp/compat-report.md"
+          echo "## Upstream main compatibility" > "$report"
+          echo "" >> "$report"
+          echo "| Patch set | Result |" >> "$report"
+          echo "| --- | --- |" >> "$report"
+          for set in e-ink ad-skipping minuspod all; do
+            git am --abort >/dev/null 2>&1 || true
+            git reset --hard --quiet origin/main
+            git clean -fdx -q
+            if bash ../apply.sh --skip-base-check "$set" >/tmp/replay.log 2>&1; then
+              echo "| \`$set\` | ✅ Clean |" >> "$report"
+            else
+              conflicts="$(git diff --name-only --diff-filter=U | paste -sd ' ' -)"
+              if [[ -n "$conflicts" ]]; then
+                echo "| \`$set\` | ⚠️ Conflict files: $conflicts |" >> "$report"
+              else
+                echo "| \`$set\` | ⚠️ Apply failed |" >> "$report"
+              fi
+              git am --abort >/dev/null 2>&1 || true
+            fi
+          done
+          cp "$report" /tmp/compat-report-final.md
+
+      - name: Write compatibility report
+        run: |
+          cat /tmp/compat-report-final.md >> "$GITHUB_STEP_SUMMARY"
+          cat /tmp/compat-report-final.md

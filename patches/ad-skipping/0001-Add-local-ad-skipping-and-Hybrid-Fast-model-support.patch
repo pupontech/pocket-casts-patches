@@ -1,14 +1,15 @@
-From 4b281e04a23c08e507e9668dd25a69d407b123ff Mon Sep 17 00:00:00 2001
+From 58e3d44a52474d237437c10bf7d63a1b659d4991 Mon Sep 17 00:00:00 2001
 From: pupontech <50319932+pupontech@users.noreply.github.com>
-Date: Tue, 8 Dec 2026 21:43:20 +0200
+Date: Wed, 16 Dec 2026 19:31:33 +0200
 Subject: [PATCH] Add local ad skipping and Hybrid Fast model support
 
 ---
  app/ad-skipping-app.gradle                    |   37 +
  app/build.gradle.kts                          |    2 +
  build.gradle.kts                              |    3 +
- docs/ad-classifier-architecture.md            |  149 ++
- docs/ai-ad-skipping.md                        |   72 +
+ docs/ad-classifier-architecture.md            |  151 ++
+ docs/ad-skipping-models.md                    |  141 ++
+ docs/ai-ad-skipping.md                        |   71 +
  gradle/libs.versions.toml                     |    3 +
  .../player/view/PlayerHeaderFragment.kt       |    2 +
  .../pocketcasts/player/view/PlayerSeekBar.kt  |  242 +-
@@ -22,7 +23,7 @@ Subject: [PATCH] Add local ad skipping and Hybrid Fast model support
  .../view/podcast/PodcastSettingsHomePage.kt   |   27 +
  .../view/podcast/PodcastSettingsPage.kt       |    3 +
  .../viewmodel/PodcastSettingsViewModel.kt     |   20 +-
- .../settings/AdSkippingSettingsSection.kt     |  368 +++
+ .../settings/AdSkippingSettingsSection.kt     |  366 +++
  .../settings/BetaFeaturesFragment.kt          |   27 +
  .../settings/PlaybackSettingsFragment.kt      |   19 +
  .../viewmodel/BetaFeaturesViewModel.kt        |   26 +-
@@ -35,9 +36,9 @@ Subject: [PATCH] Add local ad skipping and Hybrid Fast model support
  .../adskipping/AdClassifierShadowRecorder.kt  |  136 ++
  .../adskipping/AdClassifierTypes.kt           |   89 +
  .../repositories/adskipping/AdDetector.kt     |  631 +++++
- .../repositories/adskipping/AdSkipAnalysis.kt | 1104 +++++++++
+ .../repositories/adskipping/AdSkipAnalysis.kt | 1150 +++++++++
  .../adskipping/AdSkipBenchmarkLogger.kt       |   35 +
- .../adskipping/AdSkipPlaybackController.kt    |  946 ++++++++
+ .../adskipping/AdSkipPlaybackController.kt    |  952 ++++++++
  .../adskipping/AdSkipPreferences.kt           |  209 ++
  .../adskipping/AdSkipScanWorker.kt            |  162 ++
  .../adskipping/AdTranscriptClassifier.kt      |    9 +
@@ -54,20 +55,20 @@ Subject: [PATCH] Add local ad skipping and Hybrid Fast model support
  .../adskipping/audio/ChunkScheduler.kt        |   58 +
  .../adskipping/audio/DecoderBudget.kt         |   29 +
  .../audio/DownloadedAudioTranscriber.kt       | 1576 ++++++++++++
- .../adskipping/audio/SponsorAudioDecoder.kt   |  132 ++
- .../adskipping/audio/SponsorAudioFeatures.kt  |  224 ++
- .../adskipping/audio/SponsorInference.kt      |  245 ++
+ .../adskipping/audio/SponsorAudioDecoder.kt   |  160 ++
+ .../adskipping/audio/SponsorAudioFeatures.kt  |  319 +++
+ .../adskipping/audio/SponsorInference.kt      |  541 +++++
  .../adskipping/audio/SponsorSegmentDecoder.kt |  156 ++
- .../adskipping/audio/SponsorSkipperAudio.kt   |  217 ++
+ .../adskipping/audio/SponsorSkipperAudio.kt   |  215 ++
  .../sponsorsieve/BertWordPieceTokenizer.kt    |  179 ++
  .../sponsorsieve/FastBertHybridClassifier.kt  |  196 ++
- .../sponsorsieve/FastBertHybridInference.kt   |  309 +++
+ .../sponsorsieve/FastBertHybridInference.kt   |  337 +++
  .../sponsorsieve/ModernBertTokenizer.kt       |  245 ++
  .../sponsorsieve/SponsorSieveClassifier.kt    |  330 +++
  .../sponsorsieve/SponsorSieveInference.kt     |  387 +++
  .../sponsorsieve/SponsorSieveSpanDecoder.kt   |  377 +++
- .../download/DownloadEpisodeWorker.kt         |    4 +
- .../repositories/playback/PlaybackManager.kt  |   79 +-
+ .../download/DownloadEpisodeWorker.kt         |   27 +-
+ .../repositories/playback/PlaybackManager.kt  |   80 +-
  .../AdClassifierProvenanceMergeTest.kt        |   38 +
  .../AdClassifierShadowRecorderTest.kt         |   66 +
  .../AdDetectorBaselineReplayTest.kt           |   75 +
@@ -75,7 +76,7 @@ Subject: [PATCH] Add local ad skipping and Hybrid Fast model support
  .../adskipping/AdSkipAnalysisTest.kt          |  650 +++++
  .../adskipping/AdSkipBenchmarkLoggerTest.kt   |   22 +
  .../adskipping/AdSkipCacheV7Test.kt           |   45 +
- .../AdSkipPlaybackControllerTest.kt           |  531 +++++
+ .../AdSkipPlaybackControllerTest.kt           |  547 +++++
  .../adskipping/AdSkipPreferencesTest.kt       |  211 ++
  .../adskipping/AdSkipScanWorkerTest.kt        |  113 +
  .../adskipping/AdUtteranceBuilderTest.kt      |   23 +
@@ -88,8 +89,8 @@ Subject: [PATCH] Add local ad skipping and Hybrid Fast model support
  .../adskipping/SponsorChapterDetectorTest.kt  |  178 ++
  .../audio/ChunkPartialEmissionTest.kt         |   86 +
  .../audio/SponsorSkipperAudioTest.kt          |  124 +
- .../audio/SponsorSkipperParityTest.kt         |  125 +
- .../sponsorsieve/FastBertHybridParityTest.kt  |  137 ++
+ .../audio/SponsorSkipperParityTest.kt         |  157 ++
+ .../sponsorsieve/FastBertHybridParityTest.kt  |  170 ++
  .../sponsorsieve/ModernBertTokenizerTest.kt   |   23 +
  .../sponsorsieve/SponsorSieveParityTest.kt    |  245 ++
  .../sponsorsieve/SponsorSieveRuntimeTest.kt   |  155 ++
@@ -138,9 +139,10 @@ Subject: [PATCH] Add local ad skipping and Hybrid Fast model support
  .../generate_parity_fixtures.py               |   60 +
  scripts/sponsorskipper/prepare_models.py      |   48 +
  settings.gradle.kts                           |   13 +
- 134 files changed, 24736 insertions(+), 39 deletions(-)
+ 135 files changed, 25467 insertions(+), 50 deletions(-)
  create mode 100644 app/ad-skipping-app.gradle
  create mode 100644 docs/ad-classifier-architecture.md
+ create mode 100644 docs/ad-skipping-models.md
  create mode 100644 docs/ai-ad-skipping.md
  create mode 100644 modules/features/player/src/main/java/au/com/shiftyjelly/pocketcasts/player/view/nowplaying/AdSkipStatusBanner.kt
  create mode 100644 modules/features/player/src/test/java/au/com/shiftyjelly/pocketcasts/player/view/PlayerSeekBarTest.kt
@@ -326,11 +328,13 @@ index 12c3fc62a5c1d96c090b4d02fdfec4ed2b461c3f..ffc44431c2201e777e692f9ac0de4441
                  maybeCreate("debug").apply {
 diff --git a/docs/ad-classifier-architecture.md b/docs/ad-classifier-architecture.md
 new file mode 100644
-index 0000000000000000000000000000000000000000..9ff1c96bfe9748d7b905d21c54bd185a35e2eaf5
+index 0000000000000000000000000000000000000000..f9e442e1cc560f11e8ba61bb6a5e9315f79ecfd2
 --- /dev/null
 +++ b/docs/ad-classifier-architecture.md
-@@ -0,0 +1,149 @@
+@@ -0,0 +1,151 @@
 +# Offline Podcast Ad Classifier Architecture & Execution Plan
++
++> **Status note:** This document captures the initial Tier-1/Tier-2 classifier design proposal. For the **current implemented models, 2-stage Hybrid Fast cascade (`Tiny → MiniLM-6L` + `SponsorSkipperNet v1.1`), build flags, and verified benchmark results**, see [Ad-Skipping Models, Benchmarks & Build Options](ad-skipping-models.md).
 +
 +Proposed design for adding a small, trained offline English ad classifier to `feature/local-ad-skipping`. The goal is to recover more paid-ad seconds than the current Kotlin rule engine (`AdDetector`) at the same editorial-loss budget, with lower latency and full offline privacy compared to the optional cloud `LlmAdClassifier`.
 +
@@ -479,12 +483,159 @@ index 0000000000000000000000000000000000000000..9ff1c96bfe9748d7b905d21c54bd185a
 +5. **Phase 4 — Decision Point**
 +   - Ship Tier 1 or Tier 2 in Suggest if it beats rules at acceptable footprint.
 +   - If cold ASR accounts for >85% of total wait and smaller/faster end-to-end scanning is still needed, use these benchmarks to scope a separate ASR distillation/student experiment (which requires paired audio + reference transcripts and joint WER + ad-boundary evaluation).
+diff --git a/docs/ad-skipping-models.md b/docs/ad-skipping-models.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..e04609e577507a46ed1b488a39ab4e55b83a5d33
+--- /dev/null
++++ b/docs/ad-skipping-models.md
+@@ -0,0 +1,141 @@
++# Ad-Skipping Models, Benchmarks & Build Options
++
++Hybrid Fast is the daily-driver build. This guide records the models it uses, the alternatives tested, and the Gradle flags for reproducing each build.
++
++> **Privacy & upstreamability boundary:** Private training corpora, audio recordings, and `.onnx` model weights are kept outside the public `pupontech/pocket-casts-android` source fork. Build flags default to `false` so upstream and default CI builds require no external model downloads.
++
++---
++
++## 1. Hybrid Fast local pipeline
++
++The current recommended daily-driver build combines:
++
++1. **Hybrid Fast Local Pipeline (`-PsponsorHybridFast=true`, `61.36 MiB` total generated assets):**
++   - **Episodes with transcripts (RSS / Pocket Casts transcripts, streamed or downloaded):** 2-stage distilled WordPiece INT8 cascade — `Fast-BERT-Tiny` (`4.26 MiB` scout) → `Fast-MiniLM-6L` (`21.83 MiB` verifier) with shared WordPiece tokenizer (`0.68 MiB`). Skips `~78%` of Stage-2 windows on typical podcasts, running **`~12×` faster on CPU** than standalone 7-layer ModernBERT while keeping `0/2` ad-free false positives.
++   - **Downloaded episodes without transcripts:** `SponsorSkipperNet v1.1` (`34.59 MiB` — SenseVoice-Small INT8 encoder `28.85 MiB` + sponsor head `5.69 MiB`) runs directly on decoded audio with cooperative playback yielding. No Sherpa ASR download or API key required.
++   - **Chapters & show-notes fast path:** Runs immediately (`< 0.5 s`) before any neural inference.
++
++---
++
++## 2. Build Flags & Bundled Asset Matrix
++
++At most **one** of the four bundled neural model properties in [ad-skipping-models.gradle](../modules/services/repositories/ad-skipping-models.gradle) may be enabled per build. Add `-Parm64Only=true` (and `-PforkMinify=true` on `personal/daily-driver`) for a lean `arm64-v8a` phone APK.
++
++| Build Property | Engine & Role | Generated Assets | When It Runs |
++| :--- | :--- | ---: | :--- |
++| **`-PsponsorHybridFast=true`** *(recommended)* | **Hybrid Fast:** `Fast-BERT-Tiny` → `Fast-MiniLM-6L` (text) + `SponsorSkipperNet v1.1` (audio) | `61.36 MiB` (`26.77` text + `34.59` audio) | Transcripts & streams use the 2-stage BERT/MiniLM cascade; downloaded episodes without a full transcript fall back directly to `SponsorSkipperNet v1.1`. |
++| `-PsponsorSkipperV11=true` | **SponsorSkipperNet v1.1** (audio-only: SenseVoice-Small INT8 + sponsor head) | `34.59 MiB` | Downloaded audio only; bypasses transcript and ASR classification. |
++| `-PsponsorSieveD1080=true` | **SponsorSieve D1080 v4** (7-layer ModernBERT INT8, H768) | `75.74 MiB` (`72.32 MiB` ONNX) | Classifies publisher transcripts and completed Sherpa ASR transcripts (requires on-device ASR download for no-transcript audio). |
++| `-PsponsorSieveInt8=true` | **SponsorSieve Base INT8** (upstream 22-layer ModernBERT INT8, H768) | `147.08 MiB` (`143.66 MiB` ONNX) | Same transcript-classifier slot as D1080 using the full 22-layer teacher model. |
++| *(none — default)* | **Sherpa-ONNX ASR** (`Zipformer Small` `29.26 MiB` or `Parakeet CTC 110M` `127.77 MiB` + Silero VAD v5) + **Rules (`AdDetector`)** or optional **BYO-key LLM (`LlmAdClassifier`)** | `0 MiB` bundled (ASR downloaded on demand over HTTPS with SHA-256 verification) | Works out of the box with zero external build assets; default used by upstream/CI validation. |
++
++### Pinned Hybrid Fast Asset SHA-256 Digests
++
++The preparation scripts verify these hashes before Gradle packages the assets.
++
++| Asset Path in APK | Size (MiB) | SHA-256 |
++| :--- | ---: | :--- |
++| `assets/sponsorsieve-hybrid-fast/tiny/model_int8.onnx` | `4.26` | `04367aa47be3499b60b73133bc8b5dc5cfa086fc5cef92aa601ca80181cb3e15` |
++| `assets/sponsorsieve-hybrid-fast/tiny/config.json` | `<0.01` | `a1d61994951da3c3b83ceb48187b0afc8b7cd42b5cc0ce1218d48c0ef8c966db` |
++| `assets/sponsorsieve-hybrid-fast/minilm6l/model_int8.onnx` | `21.83` | `7406ec05876d588e624d2c2a4f17f22f1241ff66542eed3c85f5741d0a6bdba0` |
++| `assets/sponsorsieve-hybrid-fast/minilm6l/config.json` | `<0.01` | `4b0357fb7beb59cd6df61b753838cebad44c9a7ed0e7f8b5525807c5fcca73b5` |
++| `assets/sponsorsieve-hybrid-fast/tokenizer.json` | `0.68` | `d241a60d5e8f04cc1b2b3e9ef7a4921b27bf526d9f6050ab90f9267a1f9e5c66` |
++| `assets/sponsorskipper-v1.1/sensevoice_encoder.onnx` | `28.85` | `c9e6e4eee9361bc2c1c03cd583c47e1380f4a17307ff7cb59f68a2c2f802b339` |
++| `assets/sponsorskipper-v1.1/sponsor_head.onnx` | `5.69` | `84e585a8db24ff0dd588b953c66d3312619a9d9f54b1c6307ba0505854aa924f` |
++| `assets/sponsorskipper-v1.1/sensevoice_cmvn.json` | `0.03` | `206ceba4aea86c3be877cb970350007146bc0e7b034fc6bdd77b7815e746e6ab` |
++| `assets/sponsorskipper-v1.1/sponsor_head_meta.json` | `0.01` | `a4b90fd277534b158f1e0a41f570e3d7ad9ffdd6e9d7a4e5d7ace190cb2548b9` |
++
++---
++
++## 3. Text Classifier & 2-Stage Cascade Benchmark Results
++
++### Evaluation Methodology & Measurement Limits
++
++- **Independent comparison cohort:** `benchmark_comparison_20261208.json` records 15 episodes across 14 shows (20.42 audio hours, 58 labeled sponsor breaks, and two ad-free controls). The fast-model export does not include its episode manifest. Its figures describe that run, with cohort identity unverified from the export.
++- **Timing hardware:** Desktop CPU (`12th Gen Intel Core i7-12700K`, `2` ONNX Runtime intra-op threads, measured in CPU seconds per audio hour).
++- **On-device timing note:** Direct on-device timings for Dimensity 1080 and Snapdragon 7+ Gen 2 have **not yet been instrumented** in the benchmark JSONs; mobile wall-clock times scale roughly `~3–5×` slower than i7-12700K 2-thread CPU for Dimensity 1080 and `~1.5–3×` for Snapdragon 7+ Gen 2.
++- **Metric note:** The SponsorSieve comparison suite (`benchmark_comparison_20261208.json`) records both Break P/R and IoU P/R (`cpu2_s_per_audio_hr`). The fast WordPiece distillation suite (`fast_bert_benchmark_20261208.json`) records Break P/R, Ad-sec Recall, Editorial loss (`s/hr`), Token F1, Ad-free FP, and Stage-2 window skip rate (`cpu_s_hr` / `total_cpu_s_hr`).
++
++### Standalone Text Models (Desktop i7-12700K, 2 CPU threads)
++
++| Model / Configuration | Architecture | ONNX (MiB) | CPU s/hr | Ad-sec Recall | Break P / R | IoU P / R | Editorial Loss (s/hr) | Ad-free FP | Token F1 |
++| :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
++| **SponsorSieve Base INT8** (teacher) | ModernBERT 22L, H768 | `143.66` | `62.24` | `79.4%` | `67.2 / 77.6%` | `73.1 / 84.5%` | `26.94` | `0/2` | `0.866` |
++| **SponsorSieve D1080 7L v4** (`512/coarse/.60/snap`) | ModernBERT 7L, H768 | `72.32` | `16.12` | `82.1%` | `72.7 / 82.8%` | `75.8 / 86.2%` | `23.48` | `0/2` | `0.885` |
++| **SponsorSieve D1080 6L v3** (`512/coarse/.60/snap`) | ModernBERT 6L, H768 | `67.48` | `14.40` | `83.6%` | `72.7 / 82.8%` | `75.8 / 86.2%` | `31.20` | `0/2` | `0.888` |
++| **SponsorSieve D1080 7L v5-r128** (`512/coarse/.60/snap`) | ModernBERT 7L, H768, rank-128 emb | `41.67` | `16.08` | `74.4%` | `76.3 / 77.6%` | `83.1 / 84.5%` | `13.56` | `0/2` | `0.852` |
++| **Fast-MiniLM-6L v1** (`stride 448, th 0.35`) | MiniLM 6L, H384 (WordPiece) | `21.83` | `3.76` | `80.0%` | `68.6 / 82.8%` | — | `27.57` | `0/2` | `0.854` |
++| **Fast-MiniLM-4L v1** (`stride 448, th 0.35`) | MiniLM 4L, H384 (WordPiece) | `18.35` | `2.37` | `74.7%` | `66.2 / 77.6%` | — | `24.82` | `0/2` | `0.828` |
++| **Fast-BERT-Mini v1** (`stride 448, th 0.35`) | BERT 4L, H256 (WordPiece) | `10.78` | `1.41` | `68.1%` | `66.7 / 75.9%` | — | `27.13` | `0/2` | `0.776` |
++| **Fast-BERT-Tiny v1** (`stride 448, th 0.35`) | BERT 2L, H128 (WordPiece) | `4.26` | `0.08` | `43.3%` | `76.2 / 55.2%` | — | `7.23` | `0/2` | `0.615` |
++| **Tier 2 BERT-Tiny v2** *(earlier baseline)* | BERT 2L, H128 | `4.29` | `0.63` | `67.1%` | `21.4 / 67.2%` | `26.9 / 84.5%` | `233.61` | `2/2` | — |
++| **Tier 1 Linear v1** *(earlier baseline)* | Sparse linear JSON (`0.39 MiB`) | `0.39` | `0.43` | `0.0%` | `N/A / 0.0%` | — | `0.00` | `0/2` | — |
++
++### 2-Stage `Scout → Verifier` Cascades (Desktop i7-12700K, 2 CPU threads)
++
++Stage 1 (`Fast-BERT-Tiny`, `Fast-BERT-Mini`, or `Fast-MiniLM-4L`) scans every window cheaply and only dispatches windows exceeding the scout probability threshold to Stage 2 (`Fast-MiniLM-6L` or `SponsorSieve 7L v4`):
++
++| Cascade Configuration | Combined ONNX (MiB) | CPU s/hr | Stage-2 Skipped | Ad-sec Recall | Break P / R | Editorial Loss (s/hr) | Ad-free FP | Token F1 |
++| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
++| **`Tiny → MiniLM-6L` (`pad 0s, sth 0.05, stride 448, th 0.40`)** *(shipped in Hybrid Fast)* | `26.09` | `0.91` | `78.1%` | `75.0%` | `73.0 / 79.3%` *(IoU)* | `21.10` | `0/2` | `0.843` |
++| `Tiny → 7L v4` (`sth 0.05`, padded) | `76.58` | `4.93` | `55.9%` | `79.3%` | `74.2 / 79.3%` | `19.84` | `0/2` | `0.876` |
++| `Tiny → 7L v4` (`sth 0.15`, padded) | `76.58` | `4.37` | `61.0%` | `78.9%` | `73.8 / 77.6%` | `19.84` | `0/2` | `0.874` |
++| `Tiny → 7L v4` (`sth 0.25`, padded) | `76.58` | `3.65` | `67.6%` | `77.4%` | `73.8 / 77.6%` | `19.58` | `0/2` | `0.863` |
++| `Mini → 7L v4` (`sth 0.05`, padded) | `83.10` | `6.60` | `54.7%` | `81.7%` | `73.4 / 81.0%` | `19.42` | `0/2` | `0.891` |
++| `Mini → 7L v4` (`sth 0.25`, padded) | `83.10` | `5.71` | `62.8%` | `79.3%` | `74.2 / 79.3%` | `19.84` | `0/2` | `0.876` |
++| `MiniLM-4L → 7L v4` (`sth 0.05`, padded) | `90.67` | `7.68` | `55.0%` | `81.7%` | `73.4 / 81.0%` | `19.42` | `0/2` | `0.892` |
++| `MiniLM-4L → 7L v4` (`sth 0.25`, padded) | `90.67` | `6.76` | `63.4%` | `81.7%` | `73.4 / 81.0%` | `19.84` | `0/2` | `0.890` |
++
++The 10-layer D1080 candidate has an 85.78 MiB INT8 graph. The earlier Tier 2 BERT-Tiny v1 graph is 4.29 MiB. The comparison report has no evaluation row for either candidate.
++
++### Quantization Parity Notes
++
++- **`Fast-BERT-Tiny / Mini / MiniLM-4L / MiniLM-6L` (QAT + INT8 ONNX):** Token threshold-`0.60` classification agreement between FP32 and INT8 is `99.76%–100.00%` with paid-probability MAE of `0.00159–0.00511`. Note that raw pre-sigmoid max-logit deltas on extreme negative tokens reach `1.53–3.96` (so strict raw-logit equivalence gates mark `passed: false` even though calibrated probability error is `< 0.006`).
++- **`SponsorSieve D1080 7L v5-r128`:** Validated on 30 windows / 17,076 tokens — INT8 logit MAE `0.0995`, argmax agreement `99.78%`, threshold-`0.60` agreement `99.87%`, paid-probability MAE `0.0038`, p95 probability error `0.0245`.
++
++### Why `Hybrid Fast` (`Tiny → MiniLM-6L` + `SponsorSkipperNet v1.1`) Won
++
++- **Speed:** `0.91` desktop CPU s/hr (`~12×` faster than 7L v4 and `~68×` faster than 22L SponsorSieve INT8) — scans a 1-hour transcript in seconds on mid-range ARM phones.
++- **Size:** Only `26.77 MiB` for the entire 2-stage text pipeline (`4.26 + 21.83 + 0.68 MiB`), leaving room to bundle `SponsorSkipperNet v1.1` (`34.59 MiB`) in a single `~127 MiB` R8-minified `arm64-v8a` APK with zero runtime ASR model downloads needed.
++- **Accuracy & safety:** `0/2` ad-free false positives, `75.0%` ad-second recall, `79.3%` IoU break recall, and `73.0%` IoU precision, with live WordPiece + ONNX parity verified in [FastBertHybridParityTest.kt](../modules/services/repositories/src/test/java/au/com/shiftyjelly/pocketcasts/repositories/adskipping/sponsorsieve/FastBertHybridParityTest.kt).
++
++---
++
++## 4. Runtime Routing & Fallback Order
++
++1. **Metadata Fast Path:** Sponsor chapters + show-notes timestamps.
++2. **Transcript Path (streams & downloads with transcripts):**
++   - `Hybrid Fast`: `FastBertHybridClassifier` (`Tiny → MiniLM-6L`).
++   - `SponsorSieve D1080 / INT8`: `SponsorSieveClassifier` (ModernBERT).
++   - Default build: `LlmAdClassifier` (if BYO-key enabled) or `AdDetector` (rules).
++3. **No-Transcript Downloaded Audio Path:**
++   - `Hybrid Fast` / `SponsorSkipperNet v1.1`: `SponsorSkipperAudio` (`SenseVoice-Small INT8` + sponsor head, 2 threads, cooperative yielding).
++   - `SponsorSieve D1080 / INT8` / Default build: Sherpa-ONNX ASR (`Zipformer Small` or `Parakeet CTC 110M`) + Silero VAD v5 → active transcript classifier.
++
++---
++
++## 5. Building locally
++
++For a clean Hybrid Fast build, point `--source-dir` to the model store containing
++`fast-bert-tiny-v1/` and `fast-minilm-6l-v1/`. The Tiny and MiniLM directories each
++supply `model_int8.onnx` and `config.json`. The MiniLM directory also supplies the shared
++`tokenizer.json`. The SponsorSkipper preparation script fetches its pinned assets on
++first use, or accepts a separate source directory with those four files.
++
++```bash
++# 1. Stage verified Hybrid Fast + SponsorSkipperNet v1.1 assets from local model store
++python scripts/sponsorsieve/prepare_models.py --variant hybrid-fast --source-dir /path/to/model-store
++python scripts/sponsorskipper/prepare_models.py
++
++# 2. Run unit & live ONNX parity tests
++./gradlew :modules:services:repositories:testDebugUnitTest \
++  -PsponsorHybridFast=true \
++  --tests "au.com.shiftyjelly.pocketcasts.repositories.adskipping.*"
++
++# 3. Build R8-minified arm64-v8a Hybrid Fast APK (on personal/daily-driver)
++./gradlew :app:assembleDebugProd \
++  -PsponsorHybridFast=true \
++  -PforkMinify=true \
++  -PforkSplitArm64=false \
++  -Parm64Only=true
++```
 diff --git a/docs/ai-ad-skipping.md b/docs/ai-ad-skipping.md
 new file mode 100644
-index 0000000000000000000000000000000000000000..36f0b8425e04446ccdf3a6d03c6188c5af8577e9
+index 0000000000000000000000000000000000000000..f618f4a8efae92c799d9d21abd75b5be759e851c
 --- /dev/null
 +++ b/docs/ai-ad-skipping.md
-@@ -0,0 +1,72 @@
+@@ -0,0 +1,71 @@
 +# AI ad skipping
 +
 +**Design for Android phone playback.** Detect sponsor reads across chapters, transcripts, and on-device audio analysis, then seek past them during playback. Keep the original media timeline so chapters, bookmarks, transcripts, resume positions and sync still refer to the same audio. A listener can always return to a skipped passage.
@@ -496,7 +647,7 @@ index 0000000000000000000000000000000000000000..36f0b8425e04446ccdf3a6d03c6188c5
 +1. **Sponsor-labeled chapters.** Native chapters tagged as sponsors are skipped directly — with a 10-second Undo and per-session suppression — while still allowing transcript/ASR detection to catch unlabeled mid-rolls and DAI ads.
 +2. **Instant transcript, fingerprint, and show-notes pre-pass.** Show-notes timestamps plus a Pocket Casts transcript are matched in under a second and merged; this works for both streams and downloads. When `FingerprintTimingManager` anchors update, transcript intervals live-realign to the listener's copy and detected DAI insertion gaps (>= 15 s) trigger targeted window-only ASR instead of a full-episode decode.
 +3. **Parallel on-device Sherpa-ONNX ASR + Silero VAD v5.** A playhead-first Zipformer Small INT8 or Parakeet CTC 110M INT8 pass (with Silero VAD v5 speech segmentation and anti-aliased 16 kHz resampling) transcribes downloaded audio in 8-minute overlapping chunks (30-second mid-chunk partials on the playhead chunk, 15-second overlap, 60-second idle model unload, single low-priority worker in background with cooperative thermal/foreground yielding) with VAD + adaptive silence boundary snapping. A `WorkManager` queue analyzes downloads under power/thermal checks, and a two-tier persistent `noBackupFilesDir/ad-skip-v6` cache stores both skip maps and compressed ASR transcripts.
-+4. **Optional neural or BYO-key classifiers.** Build-time opt-in flags bundle an offline neural classifier without requiring an API key: `-PsponsorSieveD1080=true` (distilled 7-layer block-attention ModernBERT INT8 tuned for Dimensity 1080 with fine-grained phrase decoding, playhead-first streaming, chapter exclusion, and silence/chapter snapping), `-PsponsorSieveInt8=true` (upstream 22-layer ModernBERT INT8), or `-PsponsorSkipperV11=true` (direct audio-only SenseVoice + SponsorSkipperNet v1.1 detector). Pass `-Parm64Only=true` for a lean `arm64-v8a` phone APK. Without a bundled neural model, optional BYO-key `LlmAdClassifier` classifies large (~480 utterance) silence-aligned transcript chunks in parallel — never audio — for DeepSeek, Gemini (`gemini-2.5-flash-lite` with `reasoning_effort="none"`), OpenAI (`gpt-4.1-nano` + reasoning-model compatibility), Groq, or a custom OpenAI-compatible HTTPS endpoint, snapping returned boundaries to acoustic silences and falling back to local `AdDetector` on failure without poisoning the LLM cache.
++4. **Optional neural classifiers, direct audio detection, or BYO-key LLM.** See [Ad-Skipping Models, Benchmarks & Build Options](ad-skipping-models.md) for the full comparison matrix, sizes, SHA-256 hashes, and benchmark results. Build-time opt-in flags bundle an offline neural pipeline without requiring an API key: `-PsponsorHybridFast=true` (**recommended:** 2-stage `Fast-BERT-Tiny → Fast-MiniLM-6L` INT8 transcript cascade plus `SponsorSkipperNet v1.1` audio fallback for no-transcript downloads), `-PsponsorSkipperV11=true` (audio-only `SponsorSkipperNet v1.1`), `-PsponsorSieveD1080=true` (distilled 7-layer ModernBERT INT8), or `-PsponsorSieveInt8=true` (upstream 22-layer ModernBERT INT8). Pass `-Parm64Only=true` for a lean `arm64-v8a` phone APK. Without a bundled neural model, optional BYO-key `LlmAdClassifier` classifies large (~480 utterance) silence-aligned transcript chunks in parallel — never audio — for DeepSeek, Gemini (`gemini-2.5-flash-lite` with `reasoning_effort="none"`), OpenAI (`gpt-4.1-nano` + reasoning-model compatibility), Groq, or a custom OpenAI-compatible HTTPS endpoint, snapping returned boundaries to acoustic silences and falling back to local `AdDetector` on failure without poisoning the LLM cache.
 +
 +On top of these layers sit per-podcast `Inherit / Off / Auto` overrides, seekbar ad markers, manual-seek suppression, and hands-free auto-skip with a 10-second Undo. Every detected interval is skipped automatically when ad skipping is enabled, including intervals without a return cue and ads at the end of an episode. Saved Suggest settings resolve to Auto. Off, manual-seek suppression, Undo, and sleep boundaries still apply. The recognizer receives the episode audio locally. The pinned INT8 Zipformer and Silero VAD files download directly over HTTPS from Hugging Face (`csukuangfj/sherpa-onnx-zipformer-gigaspeech-2023-12-12`) and GitHub Releases (`k2-fsa/sherpa-onnx`) with Range resume and per-file SHA-256 verification.
 +
@@ -515,7 +666,6 @@ index 0000000000000000000000000000000000000000..36f0b8425e04446ccdf3a6d03c6188c5
 +| [STFUAI on Google Play](https://play.google.com/store/apps/details?id=app.tw.stfuai_podcasts) | The listing describes playback-time skipping and a list of detected segments with their type and time range. | In the pilot, expose proposed intervals in the episode view. Let listeners jump to the start and hear what was marked, including after an automatic skip. |
 +| [Voy on Google Play](https://play.google.com/store/apps/details?id=com.voyagersoftware.voy) | The listing groups sponsor reads, other-show promos and station IDs under its skipping feature. | Give promos and station IDs separate labels in the evaluation set. Counting them as correct sponsor detections would overstate precision for the proposed default. |
 +| [Podcast Ad Cutter detector source](https://github.com/otonm/podcast-ad-cutter/blob/ef2ae74baea9ef63dc0feb67d3b2bba22a4f0cfa/components/ad_detector.py) | The detector gives the model numbered transcript segments and episode context. It maps selected indices back to measured times. | Give every ASR segment a stable index within one analysis run. Have the classifier return segment indices and scores. Validate indices before converting them to media offsets. Evaluate the effect of episode title and description on false positives in product reviews. |
-+| [MinusPod boundary refinement source](https://github.com/ttlequals0/MinusPod/blob/88aadf7666bd26a7e14b43e5c0d9beb42cc46d4c/src/ad_detector/silence_boundary_snap.py) | A separate function considers nearby pauses for an already detected edge. Stronger cue-based edges take precedence. | Compare speech boundaries alone with bounded pause refinement on the same labeled breaks. Reject refinements that cross retained speech. Include seamless host reads and ordinary pauses as controls. |
 +
 +The Play entries describe user-facing behavior. The GitHub links pin the inspected Python implementations. Their Android latency, battery cost and accuracy on Pocket Casts episodes still require measurement.
 +
@@ -1910,10 +2060,10 @@ index f2905ea8dd7d82bc5b958d9d7b9dcd612da01cd0..d53b0f3e1d272b1375c9c6b9d8e62eb0
              .filter { playlist ->
 diff --git a/modules/features/settings/src/main/java/au/com/shiftyjelly/pocketcasts/settings/AdSkippingSettingsSection.kt b/modules/features/settings/src/main/java/au/com/shiftyjelly/pocketcasts/settings/AdSkippingSettingsSection.kt
 new file mode 100644
-index 0000000000000000000000000000000000000000..d6d288fa08bc7b1eb5e4271d49fce51aca3c599d
+index 0000000000000000000000000000000000000000..d74bc2b40a771a07d2ec5bdbd0fcd5faecfef0dc
 --- /dev/null
 +++ b/modules/features/settings/src/main/java/au/com/shiftyjelly/pocketcasts/settings/AdSkippingSettingsSection.kt
-@@ -0,0 +1,368 @@
+@@ -0,0 +1,366 @@
 +package au.com.shiftyjelly.pocketcasts.settings
 +
 +import androidx.compose.foundation.clickable
@@ -2010,71 +2160,69 @@ index 0000000000000000000000000000000000000000..d6d288fa08bc7b1eb5e4271d49fce51a
 +                ),
 +                indent = false,
 +            )
-+            return@Column
-+        }
-+        SettingRadioDialogRow(
-+            primaryText = stringResource(LR.string.settings_local_ad_skip_model_preset_title),
-+            secondaryText = asrModelPreset.displayName,
-+            options = AsrModelPreset.entries,
-+            savedOption = asrModelPreset,
-+            optionToLocalisedString = { it.displayName },
-+            onSave = { selected ->
-+                adSkipPreferences.setAsrModelPreset(selected)
-+                DownloadedAudioTranscriber.releaseCachedModelAsync()
-+                if (isAdSkipEnabled) {
-+                    applicationScope.launch {
-+                        englishAdSpeechModel.ensureInstalled()
-+                        playbackManager.refreshAdSkipAnalysis()
++        } else {
++            SettingRadioDialogRow(
++                primaryText = stringResource(LR.string.settings_local_ad_skip_model_preset_title),
++                secondaryText = asrModelPreset.displayName,
++                options = AsrModelPreset.entries,
++                savedOption = asrModelPreset,
++                optionToLocalisedString = { it.displayName },
++                onSave = { selected ->
++                    adSkipPreferences.setAsrModelPreset(selected)
++                    DownloadedAudioTranscriber.releaseCachedModelAsync()
++                    if (isAdSkipEnabled) {
++                        applicationScope.launch {
++                            englishAdSpeechModel.ensureInstalled()
++                            playbackManager.refreshAdSkipAnalysis()
++                        }
 +                    }
-+                }
-+            },
-+            indent = false,
-+        )
-+        LocalAdSkippingModelStatusRow(
-+            state = modelState,
-+            preset = asrModelPreset,
-+            onDownloadClick = {
-+                applicationScope.launch {
-+                    englishAdSpeechModel.ensureInstalled()
-+                }
-+            },
-+        )
-+        if (SponsorSieveClassifier.enabled) {
-+            SettingRow(
-+                primaryText = stringResource(
-+                    if (SponsorSieveClassifier.isDimensity1080Tuned) {
-+                        LR.string.ad_skip_source_sponsorsieve_d1080
-+                    } else {
-+                        LR.string.ad_skip_source_sponsorsieve
-+                    },
-+                ),
-+                secondaryText = stringResource(
-+                    if (SponsorSieveClassifier.isDimensity1080Tuned) {
-+                        LR.string.settings_sponsorsieve_d1080_summary
-+                    } else {
-+                        LR.string.settings_sponsorsieve_summary
-+                    },
-+                ),
++                },
 +                indent = false,
 +            )
-+            return@Column
-+        }
-+        if (isAdSkipEnabled) {
-+            LlmEnabledRow(
-+                saved = llmConfig.enabled,
-+                onSave = { enabled ->
-+                    adSkipPreferences.setLlmConfig(llmConfig.copy(enabled = enabled))
++            LocalAdSkippingModelStatusRow(
++                state = modelState,
++                preset = asrModelPreset,
++                onDownloadClick = {
++                    applicationScope.launch {
++                        englishAdSpeechModel.ensureInstalled()
++                    }
 +                },
 +            )
-+            if (llmConfig.enabled) {
-+                LlmConfigRows(
-+                    llmConfig = llmConfig,
-+                    onSelectProvider = adSkipPreferences::selectProvider,
-+                    onSelectEndpoint = adSkipPreferences::selectCustomEndpoint,
-+                    onSave = { config ->
-+                        adSkipPreferences.setLlmConfig(config)
++            if (SponsorSieveClassifier.enabled) {
++                SettingRow(
++                    primaryText = stringResource(
++                        if (SponsorSieveClassifier.isDimensity1080Tuned) {
++                            LR.string.ad_skip_source_sponsorsieve_d1080
++                        } else {
++                            LR.string.ad_skip_source_sponsorsieve
++                        },
++                    ),
++                    secondaryText = stringResource(
++                        if (SponsorSieveClassifier.isDimensity1080Tuned) {
++                            LR.string.settings_sponsorsieve_d1080_summary
++                        } else {
++                            LR.string.settings_sponsorsieve_summary
++                        },
++                    ),
++                    indent = false,
++                )
++            } else if (isAdSkipEnabled) {
++                LlmEnabledRow(
++                    saved = llmConfig.enabled,
++                    onSave = { enabled ->
++                        adSkipPreferences.setLlmConfig(llmConfig.copy(enabled = enabled))
 +                    },
 +                )
++                if (llmConfig.enabled) {
++                    LlmConfigRows(
++                        llmConfig = llmConfig,
++                        onSelectProvider = adSkipPreferences::selectProvider,
++                        onSelectEndpoint = adSkipPreferences::selectCustomEndpoint,
++                        onSave = { config ->
++                            adSkipPreferences.setLlmConfig(config)
++                        },
++                    )
++                }
 +            }
 +        }
 +    }
@@ -3650,10 +3798,10 @@ index 0000000000000000000000000000000000000000..90144a74ae4807f924fd36797eb48cb4
 +}
 diff --git a/modules/services/repositories/src/main/java/au/com/shiftyjelly/pocketcasts/repositories/adskipping/AdSkipAnalysis.kt b/modules/services/repositories/src/main/java/au/com/shiftyjelly/pocketcasts/repositories/adskipping/AdSkipAnalysis.kt
 new file mode 100644
-index 0000000000000000000000000000000000000000..a00431b46dd64dc9788b269c52bf5764864e17b7
+index 0000000000000000000000000000000000000000..1790252d0502a2a201391dd4b777b39302ed42e9
 --- /dev/null
 +++ b/modules/services/repositories/src/main/java/au/com/shiftyjelly/pocketcasts/repositories/adskipping/AdSkipAnalysis.kt
-@@ -0,0 +1,1104 @@
+@@ -0,0 +1,1150 @@
 +package au.com.shiftyjelly.pocketcasts.repositories.adskipping
 +
 +import android.content.Context
@@ -3715,6 +3863,13 @@ index 0000000000000000000000000000000000000000..a00431b46dd64dc9788b269c52bf5764
 +    private val backgroundMutex = Mutex()
 +    private val foregroundActive = MutableStateFlow(0)
 +    private val cacheWriteCount = AtomicInteger(0)
++    private val powerManager by lazy { context.getSystemService(Context.POWER_SERVICE) as? PowerManager }
++
++    @Volatile
++    private var lastPressureCheckNs: Long = Long.MIN_VALUE
++
++    @Volatile
++    private var cachedUnderPressure: Boolean = false
 +    private val daiWindowCache by lazy { DaiWindowClassificationCache(File(cacheDirectory(), "dai-windows")) }
 +    private val classifierPackageManager by lazy {
 +        LocalAdClassifierPackageManager(shadowPackageRoot(), OkHttpClient())
@@ -3832,7 +3987,7 @@ index 0000000000000000000000000000000000000000..a00431b46dd64dc9788b269c52bf5764
 +        startHintMs: Long = 0L,
 +        chapterBoundariesMs: List<Long> = emptyList(),
 +        onProgress: (Int) -> Unit = {},
-+        onPartialIntervals: (List<AdSkipInterval>) -> Unit = {},
++        onPartialIntervals: ((List<AdSkipInterval>) -> Unit)? = null,
 +        excludedRangesMs: List<LongRange> = emptyList(),
 +    ): FastAdAnalysisResult = withContext(Dispatchers.IO) {
 +        // Audio-only SponsorSkipperNet builds evaluate the downloaded audio directly without transcripts.
@@ -3868,6 +4023,9 @@ index 0000000000000000000000000000000000000000..a00431b46dd64dc9788b269c52bf5764
 +        } else {
 +            500L
 +        }
++        val shouldYieldFast: () -> Boolean = {
++            onPartialIntervals == null && (foregroundActive.value > 0 || isUnderPowerOrThermalPressure())
++        }
 +        val transcriptResult = runCatching {
 +            detectTranscriptAds(
 +                episodeUuid = episodeUuid,
@@ -3878,9 +4036,10 @@ index 0000000000000000000000000000000000000000..a00431b46dd64dc9788b269c52bf5764
 +                chapterBoundariesMs = chapterBoundariesMs,
 +                excludedRangesMs = excludedRangesMs,
 +                onProgress = onProgress,
-+                onPartialIntervals = { partial ->
-+                    onPartialIntervals(mergeAdSkipIntervals(showNotesSponsorIntervals + partial))
++                onPartialIntervals = onPartialIntervals?.let { emit ->
++                    { partial -> emit(mergeAdSkipIntervals(showNotesSponsorIntervals + partial)) }
 +                },
++                shouldYield = shouldYieldFast,
 +            )
 +        }.getOrElse { error ->
 +            if (error is CancellationException) throw error
@@ -4061,7 +4220,8 @@ index 0000000000000000000000000000000000000000..a00431b46dd64dc9788b269c52bf5764
 +        chapterBoundariesMs: List<Long> = emptyList(),
 +        excludedRangesMs: List<LongRange> = emptyList(),
 +        onProgress: (Int) -> Unit = {},
-+        onPartialIntervals: (List<AdSkipInterval>) -> Unit = {},
++        onPartialIntervals: ((List<AdSkipInterval>) -> Unit)? = null,
++        shouldYield: () -> Boolean = { false },
 +    ): TranscriptAdResult {
 +        val transcript = EpisodeTranscriptAdSource.loadTranscriptQuickly(
 +            transcriptManager = transcriptManager.get(),
@@ -4078,10 +4238,13 @@ index 0000000000000000000000000000000000000000..a00431b46dd64dc9788b269c52bf5764
 +        val referenceIntervals = transcriptCache.getOrClassify(key) {
 +            when {
 +                SponsorSieveClassifier.enabled -> {
-+                    // Fast-first cascade: emit sub-50ms rule detections immediately before neural refinement.
-+                    val fastRules = AdDetector.detect(segments).asSuggestions()
-+                    if (fastRules.isNotEmpty()) {
-+                        onPartialIntervals(remapReferenceIntervals(episodeUuid, fastRules))
++                    // Fast-first cascade: emit sub-50ms rule detections immediately before neural refinement
++                    // when a foreground UI observer is listening for partial intervals.
++                    if (onPartialIntervals != null) {
++                        val fastRules = AdDetector.detect(segments).asSuggestions()
++                        if (fastRules.isNotEmpty()) {
++                            onPartialIntervals(remapReferenceIntervals(episodeUuid, fastRules))
++                        }
 +                    }
 +                    runSponsorSieve(
 +                        segments = segments,
@@ -4090,9 +4253,10 @@ index 0000000000000000000000000000000000000000..a00431b46dd64dc9788b269c52bf5764
 +                        excludedRangesMs = excludedRangesMs,
 +                        chapterBoundariesMs = chapterBoundariesMs,
 +                        onProgress = onProgress,
-+                        onPartialIntervals = { partial ->
-+                            onPartialIntervals(remapReferenceIntervals(episodeUuid, partial))
++                        onPartialIntervals = onPartialIntervals?.let { emit ->
++                            { partial -> emit(remapReferenceIntervals(episodeUuid, partial)) }
 +                        },
++                        shouldYield = shouldYield,
 +                    )
 +                }
 +
@@ -4143,7 +4307,13 @@ index 0000000000000000000000000000000000000000..a00431b46dd64dc9788b269c52bf5764
 +        cleanupLegacyCachesOnce()
 +        val config = adSkipPreferences.getLlmConfig()
 +        val fingerprint = fastAdSkipFingerprint(file)
-+        val chapterContext = sponsorSieveCacheContext(chapterBoundariesMs, excludedRangesMs)
++        // SponsorSkipperAudio operates purely on decoded audio and ignores chapters, so keep its
++        // cache key identical between background WorkManager scans and foreground Play scans.
++        val chapterContext = if (SponsorSkipperAudio.enabled) {
++            ""
++        } else {
++            sponsorSieveCacheContext(chapterBoundariesMs, excludedRangesMs)
++        }
 +        val cacheKey = audioCacheKey(fingerprint, config) + chapterContext
 +        val cacheEntry = cacheFileFor(cacheKey)
 +        val cached = AdSkipCache.read(cacheEntry)
@@ -4153,6 +4323,10 @@ index 0000000000000000000000000000000000000000..a00431b46dd64dc9788b269c52bf5764
 +            return@withContext cached
 +        }
 +
++        // Promote any already-running background scan for this exact cache key BEFORE incrementing
++        // foregroundActive so it finishes cleanly instead of cancelling, and release in finally if
++        // this foreground caller cancels (e.g. user switches episodes).
++        val prePromoted = registry[cacheKey]?.also { it.foregroundWaiters.incrementAndGet() }
 +        foregroundActive.update { it + 1 }
 +        try {
 +            scanInternal(
@@ -4170,6 +4344,7 @@ index 0000000000000000000000000000000000000000..a00431b46dd64dc9788b269c52bf5764
 +            )
 +        } finally {
 +            foregroundActive.update { it - 1 }
++            prePromoted?.foregroundWaiters?.decrementAndGet()
 +        }
 +    }
 +
@@ -4232,6 +4407,7 @@ index 0000000000000000000000000000000000000000..a00431b46dd64dc9788b269c52bf5764
 +            val previous = registry.putIfAbsent(cacheKey, scan)
 +            if (previous != null) {
 +                if (!background) {
++                    previous.foregroundWaiters.incrementAndGet()
 +                    previous.playheadHint.promote(startHintMs)
 +                }
 +                try {
@@ -4241,6 +4417,10 @@ index 0000000000000000000000000000000000000000..a00431b46dd64dc9788b269c52bf5764
 +                    // The previous owner was cancelled (e.g. episode switched); take over cleanly.
 +                    registry.remove(cacheKey, previous)
 +                    continue
++                } finally {
++                    if (!background) {
++                        previous.foregroundWaiters.decrementAndGet()
++                    }
 +                }
 +            }
 +
@@ -4252,6 +4432,7 @@ index 0000000000000000000000000000000000000000..a00431b46dd64dc9788b269c52bf5764
 +                    cacheKey = cacheKey,
 +                    config = config,
 +                    background = background,
++                    isPromoted = { scan.foregroundWaiters.get() > 0 },
 +                    playheadHint = playheadHint,
 +                    episodeContext = episodeContext,
 +                    chapterBoundariesMs = chapterBoundariesMs,
@@ -4281,6 +4462,7 @@ index 0000000000000000000000000000000000000000..a00431b46dd64dc9788b269c52bf5764
 +        cacheKey: String,
 +        config: LlmConfig,
 +        background: Boolean,
++        isPromoted: () -> Boolean,
 +        playheadHint: PlayheadHint,
 +        episodeContext: EpisodeAdContext?,
 +        chapterBoundariesMs: List<Long>,
@@ -4295,6 +4477,7 @@ index 0000000000000000000000000000000000000000..a00431b46dd64dc9788b269c52bf5764
 +        val rulesAreProvisional = SponsorSieveClassifier.enabled || config.isConfigured
 +
 +        fun reportProgress(value: Int) {
++            if (progress.value == value) return
 +            progress.value = value
 +            onProgress(value)
 +        }
@@ -4310,7 +4493,7 @@ index 0000000000000000000000000000000000000000..a00431b46dd64dc9788b269c52bf5764
 +        }
 +
 +        val shouldYieldScan: () -> Boolean = {
-+            background && (foregroundActive.value > 0 || isUnderPowerOrThermalPressure())
++            background && !isPromoted() && (foregroundActive.value > 0 || isUnderPowerOrThermalPressure())
 +        }
 +        var sponsorSkipperFallback = false
 +        if (SponsorSkipperAudio.enabled) {
@@ -4325,7 +4508,9 @@ index 0000000000000000000000000000000000000000..a00431b46dd64dc9788b269c52bf5764
 +            if (detected != null) {
 +                currentCoroutineContext().ensureActive()
 +                AdSkipCache.write(cacheFileFor(cacheKey), detected)
-+                AdSkipCache.prune(cacheDirectory(), MAX_CACHE_ENTRIES)
++                if (cacheWriteCount.incrementAndGet() % PRUNE_EVERY_N_WRITES == 0) {
++                    AdSkipCache.prune(cacheDirectory(), MAX_CACHE_ENTRIES)
++                }
 +                reportProgress(100)
 +                return detected
 +            }
@@ -4380,7 +4565,7 @@ index 0000000000000000000000000000000000000000..a00431b46dd64dc9788b269c52bf5764
 +                    checkpointModelVersion = activeModelVersionId(),
 +                    onTranscriptReady = persistTranscript,
 +                    onProgress = { reportProgress(it) },
-+                    shouldYield = { background && (foregroundActive.value > 0 || isUnderPowerOrThermalPressure()) },
++                    shouldYield = shouldYieldScan,
 +                    onPartialSegments = partialHandler,
 +                )
 +            }
@@ -4541,12 +4726,19 @@ index 0000000000000000000000000000000000000000..a00431b46dd64dc9788b269c52bf5764
 +    }
 +
 +    private fun isUnderPowerOrThermalPressure(): Boolean {
-+        val powerManager = context.getSystemService(Context.POWER_SERVICE) as? PowerManager ?: return false
-+        if (powerManager.isPowerSaveMode) return true
-+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-+            if (powerManager.currentThermalStatus >= PowerManager.THERMAL_STATUS_MODERATE) return true
++        val nowNs = System.nanoTime()
++        val lastNs = lastPressureCheckNs
++        if (lastNs != Long.MIN_VALUE && nowNs - lastNs < PRESSURE_CHECK_INTERVAL_NS) {
++            return cachedUnderPressure
 +        }
-+        return false
++        val pm = powerManager ?: return false
++        val underPressure = pm.isPowerSaveMode || (
++            Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &&
++                pm.currentThermalStatus >= PowerManager.THERMAL_STATUS_MODERATE
++            )
++        cachedUnderPressure = underPressure
++        lastPressureCheckNs = nowNs
++        return underPressure
 +    }
 +
 +    private fun cleanupLegacyCachesOnce() {
@@ -4566,6 +4758,7 @@ index 0000000000000000000000000000000000000000..a00431b46dd64dc9788b269c52bf5764
 +        val partials: MutableSharedFlow<List<AdSkipInterval>>,
 +        val result: CompletableDeferred<List<AdSkipInterval>>,
 +        val playheadHint: PlayheadHint,
++        val foregroundWaiters: AtomicInteger = AtomicInteger(0),
 +    )
 +
 +    private data class DaiWindowResult(val intervals: List<AdSkipInterval>, val classifierKey: String)
@@ -4580,6 +4773,7 @@ index 0000000000000000000000000000000000000000..a00431b46dd64dc9788b269c52bf5764
 +        const val SHOW_NOTES_TIMEOUT_MS = 4_000L
 +        const val DAI_CONTEXT_MS = 15_000L
 +        const val DAI_BOUNDARY_TOLERANCE_MS = 3_000L
++        const val PRESSURE_CHECK_INTERVAL_NS = 1_500_000_000L
 +    }
 +}
 +
@@ -4801,10 +4995,10 @@ index 0000000000000000000000000000000000000000..0a78cc1ee25a8ee6da9fc8e57e7fd5b2
 +}
 diff --git a/modules/services/repositories/src/main/java/au/com/shiftyjelly/pocketcasts/repositories/adskipping/AdSkipPlaybackController.kt b/modules/services/repositories/src/main/java/au/com/shiftyjelly/pocketcasts/repositories/adskipping/AdSkipPlaybackController.kt
 new file mode 100644
-index 0000000000000000000000000000000000000000..62aa735c8966a0d2b2c015c72d760c36a15df9c1
+index 0000000000000000000000000000000000000000..6774355a24784826841df21d65631c04950d56e6
 --- /dev/null
 +++ b/modules/services/repositories/src/main/java/au/com/shiftyjelly/pocketcasts/repositories/adskipping/AdSkipPlaybackController.kt
-@@ -0,0 +1,946 @@
+@@ -0,0 +1,952 @@
 +package au.com.shiftyjelly.pocketcasts.repositories.adskipping
 +
 +import android.content.Context
@@ -4862,6 +5056,7 @@ index 0000000000000000000000000000000000000000..62aa735c8966a0d2b2c015c72d760c36
 +        fun currentPlaybackState(): PlaybackState
 +        fun isPlaying(): Boolean
 +        suspend fun isCastConnected(): Boolean
++        val isCastConnectedFlow: StateFlow<Boolean>? get() = null
 +        fun isSleepBoundaryActive(): Boolean
 +        fun crossesSleepBoundary(fromMs: Long, targetMs: Long): Boolean = isSleepBoundaryActive()
 +        fun ensureChaptersObserved(episodeUuid: String)
@@ -4980,8 +5175,8 @@ index 0000000000000000000000000000000000000000..62aa735c8966a0d2b2c015c72d760c36
 +
 +    @Synchronized
 +    fun applySponsorChapters(chapters: Chapters): Chapters {
-+        latestRawChapters = chapters
 +        val currentEpisode = host?.getCurrentEpisode()
++        latestRawChapters = chapters
 +        val auto = isAutoSkipEnabledFor(currentEpisode)
 +        val sponsorList = if (isAdSkipEnabledFor(currentEpisode)) {
 +            SponsorChapterDetector.sponsorChapters(chapters)
@@ -5317,7 +5512,7 @@ index 0000000000000000000000000000000000000000..62aa735c8966a0d2b2c015c72d760c36
 +                } else {
 +                    emptyList()
 +                }
-+                if (localFile != null) {
++                if (localFile != null && !SponsorSkipperAudio.enabled) {
 +                    val newGaps = adSkipAnalysis.currentDaiInsertionGaps(episodeUuid).filter { gap ->
 +                        scannedGapKeys.none { prev -> gap.first < prev.last && gap.last > prev.first }
 +                    }
@@ -5370,7 +5565,8 @@ index 0000000000000000000000000000000000000000..62aa735c8966a0d2b2c015c72d760c36
 +        }
 +        if (episode == null || positionMs < 0) return
 +        val currentPlayer = currentHost.currentPlayer()
-+        if (!episode.isAudio || currentPlayer?.isRemote != false || currentHost.isCastConnected()) {
++        val isCastConnected = currentHost.isCastConnectedFlow?.value ?: currentHost.isCastConnected()
++        if (!episode.isAudio || currentPlayer?.isRemote != false || isCastConnected) {
 +            if (adSkipState.value != null) clear()
 +            return
 +        }
@@ -5413,7 +5609,6 @@ index 0000000000000000000000000000000000000000..62aa735c8966a0d2b2c015c72d760c36
 +            return
 +        }
 +
-+        val durationMs = maxOf(episode.durationMs.toLong(), currentHost.currentPlaybackState().durationMs.toLong())
 +        val crossesSleep = rawInterval != null && currentHost.crossesSleepBoundary(pos, rawInterval.endMs)
 +        val activeInterval = if (rawInterval != null && !crossesSleep) rawInterval else null
 +        val nextAdStartMs = if (matches) {
@@ -5430,6 +5625,11 @@ index 0000000000000000000000000000000000000000..62aa735c8966a0d2b2c015c72d760c36
 +            isAutoSkipEnabledFor(episode) &&
 +            !state.isSuppressed(activeInterval)
 +        ) {
++            if (currentHost.isCastConnected()) {
++                clear()
++                return
++            }
++            val durationMs = maxOf(episode.durationMs.toLong(), currentHost.currentPlaybackState().durationMs.toLong())
 +            val undo = AutoSkipUndo(
 +                skippedFromMs = pos,
 +                interval = activeInterval,
@@ -10362,10 +10562,10 @@ index 0000000000000000000000000000000000000000..264de661b73796a97ce017a0dc4f5f13
 +}
 diff --git a/modules/services/repositories/src/main/java/au/com/shiftyjelly/pocketcasts/repositories/adskipping/audio/SponsorAudioDecoder.kt b/modules/services/repositories/src/main/java/au/com/shiftyjelly/pocketcasts/repositories/adskipping/audio/SponsorAudioDecoder.kt
 new file mode 100644
-index 0000000000000000000000000000000000000000..b5d9a21e6cdb67b43a9f9581dce3a3b8ca2c8847
+index 0000000000000000000000000000000000000000..fc1a87a0d8174465cfe67736b7141d0d02ebc490
 --- /dev/null
 +++ b/modules/services/repositories/src/main/java/au/com/shiftyjelly/pocketcasts/repositories/adskipping/audio/SponsorAudioDecoder.kt
-@@ -0,0 +1,132 @@
+@@ -0,0 +1,160 @@
 +package au.com.shiftyjelly.pocketcasts.repositories.adskipping.audio
 +
 +import android.media.AudioFormat
@@ -10381,7 +10581,7 @@ index 0000000000000000000000000000000000000000..b5d9a21e6cdb67b43a9f9581dce3a3b8
 +import kotlinx.coroutines.currentCoroutineContext
 +import kotlinx.coroutines.ensureActive
 +
-+/** Streams decoded audio to a temporary PCM file, keeping whole-episode waveforms out of the heap. */
++/** Decodes compressed audio to 16 kHz mono float32 PCM, streaming chunks directly to inference or disk. */
 +internal object SponsorAudioDecoder {
 +    private const val PCM_BUFFER_BYTES = 64 * 1024
 +
@@ -10390,6 +10590,31 @@ index 0000000000000000000000000000000000000000..b5d9a21e6cdb67b43a9f9581dce3a3b8
 +        target: File,
 +        onProgress: (Int) -> Unit,
 +        shouldYield: () -> Boolean = { false },
++    ): Long {
++        val bytes = ByteBuffer.allocate(PCM_BUFFER_BYTES).order(ByteOrder.LITTLE_ENDIAN)
++        val floats = bytes.asFloatBuffer()
++        return BufferedOutputStream(FileOutputStream(target), PCM_BUFFER_BYTES).use { output ->
++            decodeStream(
++                file = file,
++                onDecodeProgress = onProgress,
++                shouldYield = shouldYield,
++            ) { samples, count ->
++                for (start in 0 until count step floats.capacity()) {
++                    val length = minOf(count - start, floats.capacity())
++                    floats.clear()
++                    floats.put(samples, start, length)
++                    output.write(bytes.array(), 0, length * Float.SIZE_BYTES)
++                }
++            }
++        }
++    }
++
++    suspend fun decodeStream(
++        file: File,
++        onDecodeProgress: ((Int) -> Unit)? = null,
++        shouldYield: () -> Boolean = { false },
++        onDurationEstimated: (Double) -> Unit = {},
++        onSamples: suspend (FloatArray, Int) -> Unit,
 +    ): Long {
 +        val extractor = MediaExtractor()
 +        var codec: MediaCodec? = null
@@ -10401,7 +10626,11 @@ index 0000000000000000000000000000000000000000..b5d9a21e6cdb67b43a9f9581dce3a3b8
 +            extractor.selectTrack(track)
 +            val format = extractor.getTrackFormat(track)
 +            val durationUs = format.longOr(MediaFormat.KEY_DURATION, 0L)
-+            if (durationUs > 0L) SponsorInference.stepsForDuration(durationUs / 1_000_000.0)
++            if (durationUs > 0L) {
++                val estimatedSec = durationUs / 1_000_000.0
++                SponsorInference.stepsForDuration(estimatedSec)
++                onDurationEstimated(estimatedSec)
++            }
 +            val decoder = MediaCodec.createDecoderByType(checkNotNull(format.getString(MediaFormat.KEY_MIME)))
 +            codec = decoder
 +            decoder.configure(format, null, null, 0)
@@ -10415,63 +10644,62 @@ index 0000000000000000000000000000000000000000..b5d9a21e6cdb67b43a9f9581dce3a3b8
 +            var inputDone = false
 +            var outputDone = false
 +            var total = 0L
++            var lastPercent = -1
 +            var lastOutputNs = System.nanoTime()
-+            val bytes = ByteBuffer.allocate(PCM_BUFFER_BYTES).order(ByteOrder.LITTLE_ENDIAN)
-+            val floats = bytes.asFloatBuffer()
-+            BufferedOutputStream(FileOutputStream(target), PCM_BUFFER_BYTES).use { output ->
-+                while (!outputDone) {
-+                    currentCoroutineContext().ensureActive()
-+                    if (shouldYield()) throw CancellationException("SponsorSkipperNet decode yielded")
-+                    check(System.nanoTime() - lastOutputNs < 30_000_000_000L) { "Audio decoder stalled" }
-+                    if (!inputDone) {
-+                        val index = decoder.dequeueInputBuffer(5_000)
-+                        if (index >= 0) {
-+                            val buffer = checkNotNull(decoder.getInputBuffer(index))
-+                            val size = extractor.readSampleData(buffer, 0)
-+                            if (size < 0) {
-+                                decoder.queueInputBuffer(index, 0, 0, 0, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
-+                                inputDone = true
-+                            } else {
-+                                decoder.queueInputBuffer(index, 0, size, extractor.sampleTime, 0)
-+                                extractor.advance()
-+                            }
++            while (!outputDone) {
++                currentCoroutineContext().ensureActive()
++                if (shouldYield()) throw CancellationException("SponsorSkipperNet decode yielded")
++                check(System.nanoTime() - lastOutputNs < 30_000_000_000L) { "Audio decoder stalled" }
++                if (!inputDone) {
++                    val index = decoder.dequeueInputBuffer(5_000)
++                    if (index >= 0) {
++                        val buffer = checkNotNull(decoder.getInputBuffer(index))
++                        val size = extractor.readSampleData(buffer, 0)
++                        if (size < 0) {
++                            decoder.queueInputBuffer(index, 0, 0, 0, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
++                            inputDone = true
++                        } else {
++                            decoder.queueInputBuffer(index, 0, size, extractor.sampleTime, 0)
++                            extractor.advance()
 +                        }
 +                    }
-+                    when (val index = decoder.dequeueOutputBuffer(info, 5_000)) {
-+                        MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
-+                            val decoded = decoder.outputFormat
-+                            resampler.configure(
-+                                decoded.intOr(MediaFormat.KEY_CHANNEL_COUNT, 1),
-+                                decoded.intOr(MediaFormat.KEY_SAMPLE_RATE, 16000),
-+                                decoded.intOr(MediaFormat.KEY_PCM_ENCODING, AudioFormat.ENCODING_PCM_16BIT),
-+                            )
-+                        }
++                }
++                when (val index = decoder.dequeueOutputBuffer(info, 5_000)) {
++                    MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
++                        val decoded = decoder.outputFormat
++                        resampler.configure(
++                            decoded.intOr(MediaFormat.KEY_CHANNEL_COUNT, 1),
++                            decoded.intOr(MediaFormat.KEY_SAMPLE_RATE, 16000),
++                            decoded.intOr(MediaFormat.KEY_PCM_ENCODING, AudioFormat.ENCODING_PCM_16BIT),
++                        )
++                    }
 +
-+                        else -> {
-+                            if (index >= 0) {
-+                                lastOutputNs = System.nanoTime()
-+                                try {
-+                                    if (info.size > 0 && info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG == 0) {
-+                                        val buffer = checkNotNull(decoder.getOutputBuffer(index))
-+                                        buffer.position(info.offset)
-+                                        buffer.limit(info.offset + info.size)
-+                                        val count = resampler.consume(buffer.slice().order(ByteOrder.LITTLE_ENDIAN))
-+                                        for (start in 0 until count step floats.capacity()) {
-+                                            val length = minOf(count - start, floats.capacity())
-+                                            floats.clear()
-+                                            floats.put(resampler.buffer, start, length)
-+                                            output.write(bytes.array(), 0, length * Float.SIZE_BYTES)
-+                                        }
-+                                        total += count
-+                                        if (durationUs > 0) {
-+                                            val percent = (info.presentationTimeUs * 20 / durationUs).toInt()
-+                                            onProgress(percent.coerceIn(0, 20))
++                    else -> {
++                        if (index >= 0) {
++                            lastOutputNs = System.nanoTime()
++                            var sampleCount = 0
++                            try {
++                                if (info.size > 0 && info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG == 0) {
++                                    val buffer = checkNotNull(decoder.getOutputBuffer(index))
++                                    buffer.position(info.offset)
++                                    buffer.limit(info.offset + info.size)
++                                    sampleCount = resampler.consume(buffer.slice().order(ByteOrder.LITTLE_ENDIAN))
++                                    total += sampleCount
++                                    if (onDecodeProgress != null && durationUs > 0) {
++                                        val percent = (info.presentationTimeUs * 20 / durationUs).toInt().coerceIn(0, 20)
++                                        if (percent != lastPercent) {
++                                            lastPercent = percent
++                                            onDecodeProgress(percent)
 +                                        }
 +                                    }
-+                                    outputDone = info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0
-+                                } finally {
-+                                    decoder.releaseOutputBuffer(index, false)
 +                                }
++                                outputDone = info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0
++                            } finally {
++                                decoder.releaseOutputBuffer(index, false)
++                            }
++                            if (sampleCount > 0) {
++                                onSamples(resampler.buffer, sampleCount)
++                                lastOutputNs = System.nanoTime()
 +                            }
 +                        }
 +                    }
@@ -10500,10 +10728,10 @@ index 0000000000000000000000000000000000000000..b5d9a21e6cdb67b43a9f9581dce3a3b8
 +}
 diff --git a/modules/services/repositories/src/main/java/au/com/shiftyjelly/pocketcasts/repositories/adskipping/audio/SponsorAudioFeatures.kt b/modules/services/repositories/src/main/java/au/com/shiftyjelly/pocketcasts/repositories/adskipping/audio/SponsorAudioFeatures.kt
 new file mode 100644
-index 0000000000000000000000000000000000000000..7c29f9e08f587a4422f2564b178512825243e342
+index 0000000000000000000000000000000000000000..4913038c01874a0537b4533a976dc4eadd1fc6db
 --- /dev/null
 +++ b/modules/services/repositories/src/main/java/au/com/shiftyjelly/pocketcasts/repositories/adskipping/audio/SponsorAudioFeatures.kt
-@@ -0,0 +1,224 @@
+@@ -0,0 +1,319 @@
 +package au.com.shiftyjelly.pocketcasts.repositories.adskipping.audio
 +
 +import kotlin.math.PI
@@ -10566,16 +10794,38 @@ index 0000000000000000000000000000000000000000..7c29f9e08f587a4422f2564b17851282
 +        FftStage(length, real, imag)
 +    }
 +
++    internal class Scratch {
++        val real = DoubleArray(FFT)
++        val imag = DoubleArray(FFT)
++        val power = DoubleArray(FFT / 2)
++        val subLogs = DoubleArray(10)
++        val melMeans = DoubleArray(MELS)
++    }
++
 +    fun fbank(
 +        samples: FloatArray,
 +        sampleCount: Int = samples.size,
 +    ): Array<FloatArray> {
++        val flat = fbankFlat(samples, sampleCount)
++        val frames = flat.size / MELS
++        return Array(frames) { frame ->
++            flat.copyOfRange(frame * MELS, (frame + 1) * MELS)
++        }
++    }
++
++    fun fbankFlat(
++        samples: FloatArray,
++        sampleCount: Int = samples.size,
++        scratch: Scratch = Scratch(),
++    ): FloatArray {
 +        require(sampleCount in 0..samples.size)
-+        if (sampleCount < FRAME) return emptyArray()
-+        val real = DoubleArray(FFT)
-+        val imag = DoubleArray(FFT)
-+        val power = DoubleArray(FFT / 2)
-+        return Array(1 + (sampleCount - FRAME) / SHIFT) { frame ->
++        if (sampleCount < FRAME) return FloatArray(0)
++        val frameCount = 1 + (sampleCount - FRAME) / SHIFT
++        val output = FloatArray(frameCount * MELS)
++        val real = scratch.real
++        val imag = scratch.imag
++        val power = scratch.power
++        for (frame in 0 until frameCount) {
 +            val start = frame * SHIFT
 +            var mean = 0.0
 +            for (i in 0 until FRAME) mean += samples[start + i] * 32768.0
@@ -10590,13 +10840,17 @@ index 0000000000000000000000000000000000000000..7c29f9e08f587a4422f2564b17851282
 +            }
 +            fft(real, imag)
 +            for (i in power.indices) power[i] = real[i] * real[i] + imag[i] * imag[i]
-+            FloatArray(MELS) { band ->
++            val base = frame * MELS
++            for (band in 0 until MELS) {
 +                val bank = banks[band]
++                val weights = bank.weights
++                val startBin = bank.startBin
 +                var energy = 0.0
-+                for (bin in bank.startBin until bank.endBin) energy += power[bin] * bank.weights[bin - bank.startBin]
-+                ln(energy.coerceAtLeast(1.1920928955078125e-7)).toFloat()
++                for (bin in startBin until bank.endBin) energy += power[bin] * weights[bin - startBin]
++                output[base + band] = ln(energy.coerceAtLeast(1.1920928955078125e-7)).toFloat()
 +            }
 +        }
++        return output
 +    }
 +
 +    fun lfr(
@@ -10606,13 +10860,36 @@ index 0000000000000000000000000000000000000000..7c29f9e08f587a4422f2564b17851282
 +    ): FloatArray {
 +        require(means.size == 560 && scales.size == 560)
 +        if (fbank.isEmpty()) return FloatArray(0)
-+        val frames = (fbank.size + 5) / 6
-+        return FloatArray(frames * 560) { index ->
-+            val frame = index / 560
-+            val channel = index % 560
-+            val source = (frame * 6 + channel / MELS - 3).coerceIn(fbank.indices)
-+            (fbank[source][channel % MELS] + means[channel]) * scales[channel]
++        val flat = FloatArray(fbank.size * MELS)
++        for (i in fbank.indices) fbank[i].copyInto(flat, i * MELS)
++        return lfrFlat(flat, fbank.size, means, scales)
++    }
++
++    fun lfrFlat(
++        fbankFlat: FloatArray,
++        frameCount: Int,
++        means: FloatArray,
++        scales: FloatArray,
++    ): FloatArray {
++        require(means.size == 560 && scales.size == 560)
++        if (frameCount <= 0) return FloatArray(0)
++        val outFrames = (frameCount + 5) / 6
++        val lastFrame = frameCount - 1
++        val output = FloatArray(outFrames * 560)
++        var outOffset = 0
++        for (frame in 0 until outFrames) {
++            val baseSrc = frame * 6 - 3
++            var channel = 0
++            for (tap in 0 until 7) {
++                val srcFrame = (baseSrc + tap).coerceIn(0, lastFrame)
++                val srcOffset = srcFrame * MELS
++                for (m in 0 until MELS) {
++                    output[outOffset++] = (fbankFlat[srcOffset + m] + means[channel]) * scales[channel]
++                    channel++
++                }
++            }
 +        }
++        return output
 +    }
 +
 +    fun acoustic(
@@ -10622,12 +10899,31 @@ index 0000000000000000000000000000000000000000..7c29f9e08f587a4422f2564b17851282
 +        bin: Int,
 +        sampleCount: Int = samples.size,
 +    ): FloatArray {
++        val flat = FloatArray(fb.size * MELS)
++        for (i in fb.indices) fb[i].copyInto(flat, i * MELS)
++        val out = FloatArray(8)
++        acousticInto(samples, flat, fb.size, startSec, bin, sampleCount, out, 0)
++        return out
++    }
++
++    fun acousticInto(
++        samples: FloatArray,
++        fbFlat: FloatArray,
++        fbFrameCount: Int,
++        startSec: Double,
++        bin: Int,
++        sampleCount: Int,
++        dest: FloatArray,
++        destOffset: Int,
++        scratch: Scratch = Scratch(),
++    ) {
 +        require(sampleCount in 0..samples.size)
++        for (i in 0 until 8) dest[destOffset + i] = 0f
 +        val t0 = bin * 0.25 - startSec
 +        val t1 = t0 + 0.25
 +        val s0 = Math.rint(t0 * 16000).toInt().coerceIn(0, sampleCount)
 +        val s1 = Math.rint(t1 * 16000).toInt().coerceIn(0, sampleCount)
-+        if (s1 <= s0) return FloatArray(8)
++        if (s1 <= s0) return
 +
 +        fun rms(
 +            a: Int,
@@ -10637,10 +10933,11 @@ index 0000000000000000000000000000000000000000..7c29f9e08f587a4422f2564b17851282
 +            for (i in a until b) sum += samples[i].toDouble() * samples[i]
 +            return sqrt(sum / (b - a))
 +        }
-+        val out = FloatArray(8)
-+        out[0] = ((log10(rms(s0, s1) + 1e-5) + 2.5) / 2).coerceIn(-2.0, 2.0).toFloat()
++        dest[destOffset] = ((log10(rms(s0, s1) + 1e-5) + 2.5) / 2).coerceIn(-2.0, 2.0).toFloat()
 +        val subLength = maxOf(1, (s1 - s0) / 10)
-+        val logs = mutableListOf<Double>()
++        val logs = scratch.subLogs
++        var logCount = 0
++        var logSum = 0.0
 +        var silent = 0
 +        for (k in 0 until 10) {
 +            val a = s0 + k * subLength
@@ -10648,38 +10945,64 @@ index 0000000000000000000000000000000000000000..7c29f9e08f587a4422f2564b17851282
 +            val b = if (k == 9) s1 else minOf(s1, a + subLength)
 +            val r = rms(a, b)
 +            if (r < 0.008) silent++
-+            logs += log10(r + 1e-5)
++            val l = log10(r + 1e-5)
++            logs[logCount++] = l
++            logSum += l
 +        }
-+        out[1] = silent.toFloat() / logs.size
-+        val logMean = logs.average()
-+        out[2] = sqrt(logs.sumOf { (it - logMean) * (it - logMean) } / logs.size).coerceIn(0.0, 2.0).toFloat()
++        dest[destOffset + 1] = silent.toFloat() / logCount
++        val logMean = logSum / logCount
++        var logVarSum = 0.0
++        for (i in 0 until logCount) {
++            val d = logs[i] - logMean
++            logVarSum += d * d
++        }
++        dest[destOffset + 2] = sqrt(logVarSum / logCount).coerceIn(0.0, 2.0).toFloat()
 +        var crossings = 0
 +        for (i in s0 until s1 - 1) if ((samples[i] >= 0) != (samples[i + 1] >= 0)) crossings++
-+        out[3] = (crossings * 4.0 / maxOf(1, s1 - s0 - 1)).coerceIn(0.0, 2.0).toFloat()
-+        val f0 = ceil((t0 - 0.0125 - 1e-9) / 0.01).toInt().coerceIn(0, fb.size)
-+        val f1 = ceil((t1 - 0.0125 - 1e-9) / 0.01).toInt().coerceIn(0, fb.size)
++        dest[destOffset + 3] = (crossings * 4.0 / maxOf(1, s1 - s0 - 1)).coerceIn(0.0, 2.0).toFloat()
++        val f0 = ceil((t0 - 0.0125 - 1e-9) / 0.01).toInt().coerceIn(0, fbFrameCount)
++        val f1 = ceil((t1 - 0.0125 - 1e-9) / 0.01).toInt().coerceIn(0, fbFrameCount)
 +        if (f1 > f0) {
-+            val melMeans = DoubleArray(MELS) { m -> (f0 until f1).sumOf { fb[it][m].toDouble() } / (f1 - f0) }
-+            val overall = melMeans.average()
-+            out[4] = ((melMeans.take(20).average() - overall) / 10).coerceIn(-2.0, 2.0).toFloat()
-+            out[5] = ((melMeans.drop(55).average() - overall) / 10).coerceIn(-2.0, 2.0).toFloat()
++            val melMeans = scratch.melMeans
++            val invSpan = f1 - f0
++            var overallSum = 0.0
++            var lowSum = 0.0
++            var highSum = 0.0
++            for (m in 0 until MELS) {
++                var sum = 0.0
++                for (f in f0 until f1) sum += fbFlat[f * MELS + m].toDouble()
++                val mean = sum / invSpan
++                melMeans[m] = mean
++                overallSum += mean
++                if (m < 20) lowSum += mean
++                if (m >= 55) highSum += mean
++            }
++            val overall = overallSum / MELS
++            dest[destOffset + 4] = ((lowSum / 20 - overall) / 10).coerceIn(-2.0, 2.0).toFloat()
++            dest[destOffset + 5] = ((highSum / (MELS - 55) - overall) / 10).coerceIn(-2.0, 2.0).toFloat()
 +            if (f1 - f0 >= 2) {
 +                var flux = 0.0
 +                for (f in f0 + 1 until f1) {
++                    val curOff = f * MELS
++                    val prevOff = (f - 1) * MELS
 +                    var square = 0.0
 +                    for (m in 0 until MELS) {
-+                        val difference = fb[f][m].toDouble() - fb[f - 1][m]
++                        val difference = fbFlat[curOff + m].toDouble() - fbFlat[prevOff + m]
 +                        square += difference * difference
 +                    }
 +                    flux += sqrt(square)
 +                }
-+                out[6] = (flux / (f1 - f0 - 1) / 30).coerceIn(0.0, 2.5).toFloat()
++                dest[destOffset + 6] = (flux / (f1 - f0 - 1) / 30).coerceIn(0.0, 2.5).toFloat()
 +            }
-+            out[7] = (sqrt(melMeans.sumOf { (it - overall) * (it - overall) } / MELS) / 5)
++            var melVarSum = 0.0
++            for (m in 0 until MELS) {
++                val d = melMeans[m] - overall
++                melVarSum += d * d
++            }
++            dest[destOffset + 7] = (sqrt(melVarSum / MELS) / 5)
 +                .coerceIn(0.0, 2.5)
 +                .toFloat()
 +        }
-+        return out
 +    }
 +
 +    fun positions(
@@ -10730,18 +11053,20 @@ index 0000000000000000000000000000000000000000..7c29f9e08f587a4422f2564b17851282
 +}
 diff --git a/modules/services/repositories/src/main/java/au/com/shiftyjelly/pocketcasts/repositories/adskipping/audio/SponsorInference.kt b/modules/services/repositories/src/main/java/au/com/shiftyjelly/pocketcasts/repositories/adskipping/audio/SponsorInference.kt
 new file mode 100644
-index 0000000000000000000000000000000000000000..3ed4eec9549006f802350508ae61f97c553ea46d
+index 0000000000000000000000000000000000000000..27e0d223dd2a6d4a7e5f8f12dae405078053733d
 --- /dev/null
 +++ b/modules/services/repositories/src/main/java/au/com/shiftyjelly/pocketcasts/repositories/adskipping/audio/SponsorInference.kt
-@@ -0,0 +1,245 @@
+@@ -0,0 +1,541 @@
 +package au.com.shiftyjelly.pocketcasts.repositories.adskipping.audio
 +
 +import ai.onnxruntime.OnnxTensor
 +import ai.onnxruntime.OrtEnvironment
++import ai.onnxruntime.OrtException
 +import ai.onnxruntime.OrtSession
 +import au.com.shiftyjelly.pocketcasts.repositories.adskipping.AdSkipInterval
 +import java.io.Closeable
 +import java.io.File
++import java.io.IOException
 +import java.io.RandomAccessFile
 +import java.nio.ByteBuffer
 +import java.nio.ByteOrder
@@ -10753,35 +11078,36 @@ index 0000000000000000000000000000000000000000..3ed4eec9549006f802350508ae61f97c
 +import kotlinx.coroutines.currentCoroutineContext
 +import kotlinx.coroutines.ensureActive
 +import org.json.JSONObject
++import timber.log.Timber
 +
 +/** Native ONNX CPU inference. Tensor contracts and window feathering follow upstream v1.1. */
 +internal class SponsorInference(
 +    directory: File,
++    cacheOptimizedModel: Boolean = false,
 +) : Closeable {
 +    private val cmvn = JSONObject(File(directory, "sensevoice_cmvn.json").readText()).getJSONArray("cmvn")
 +    private val means = FloatArray(560) { cmvn.getJSONArray(0).getDouble(it).toFloat() }
 +    private val scales = FloatArray(560) { cmvn.getJSONArray(1).getDouble(it).toFloat() }
 +    private val environment = OrtEnvironment.getEnvironment()
-+    private val options = OrtSession.SessionOptions().apply {
-+        setIntraOpNumThreads(2)
-+        setInterOpNumThreads(1)
-+        setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT)
-+        setMemoryPatternOptimization(true)
-+        runCatching { addConfigEntry("session.intra_op.allow_spinning", "0") }
-+    }
-+    private val encoder = try {
-+        environment.createSession(File(directory, "sensevoice_encoder.onnx").absolutePath, options)
++    private val encoderSession = openModelSession(
++        directory = directory,
++        modelName = "sensevoice_encoder.onnx",
++        optimizedName = "sensevoice_encoder_optimized.ort",
++        cacheOptimizedModel = cacheOptimizedModel,
++    )
++    private val headSession = try {
++        openModelSession(
++            directory = directory,
++            modelName = "sponsor_head.onnx",
++            optimizedName = "sponsor_head_optimized.ort",
++            cacheOptimizedModel = cacheOptimizedModel,
++        )
 +    } catch (error: Throwable) {
-+        options.close()
++        encoderSession.close()
 +        throw error
 +    }
-+    private val head = try {
-+        environment.createSession(File(directory, "sponsor_head.onnx").absolutePath, options)
-+    } catch (error: Throwable) {
-+        encoder.close()
-+        options.close()
-+        throw error
-+    }
++    private val encoder = encoderSession.session
++    private val head = headSession.session
 +
 +    suspend fun infer(
 +        pcm: File,
@@ -10791,14 +11117,13 @@ index 0000000000000000000000000000000000000000..3ed4eec9549006f802350508ae61f97c
 +        val sampleCount = pcm.length() / Float.SIZE_BYTES
 +        val duration = sampleCount.toDouble() / SAMPLE_RATE
 +        val steps = stepsForDuration(duration)
-+        val features = FloatArray(steps * 512)
-+        val acoustic = FloatArray(steps * 8)
-+        val counts = IntArray(steps)
-+        val acousticCounts = IntArray(steps)
++        val accumulator = FeatureAccumulator(steps)
++        val scratch = SponsorAudioFeatures.Scratch()
 +        // A 30 s window can absorb a tail shorter than 6 s and has up to 2 s of context on each side.
 +        val samples = FloatArray(minOf(sampleCount, 40L * SAMPLE_RATE).toInt())
 +        val bytes = ByteArray(samples.size * Float.SIZE_BYTES)
 +        val buffer = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN).asFloatBuffer()
++        var lastPercent = -1
 +        RandomAccessFile(pcm, "r").use { input ->
 +            var start = 0.0
 +            while (start < duration) {
@@ -10814,35 +11139,218 @@ index 0000000000000000000000000000000000000000..3ed4eec9549006f802350508ae61f97c
 +                buffer.rewind()
 +                buffer.get(samples, 0, windowSamples)
 +                val padStart = sampleStart.toDouble() / SAMPLE_RATE
-+                val fb = SponsorAudioFeatures.fbank(samples, windowSamples)
-+                if (fb.isNotEmpty()) {
-+                    val speech = SponsorAudioFeatures.lfr(fb, means, scales)
-+                    val encoded = encode(speech)
-+                    for (frame in 0 until encoded.size / 512) {
-+                        val time = padStart + (frame + 0.5) * 0.06
-+                        val bin = floor(time * 4).toInt()
-+                        if (time < start - 1e-6 || time >= end + 1e-6 || bin !in 0 until steps) continue
-+                        for (channel in 0 until 512) features[bin * 512 + channel] += encoded[frame * 512 + channel]
-+                        counts[bin]++
-+                    }
-+                    for (bin in floor(start * 4).toInt() until minOf(steps, ceil(end * 4).toInt())) {
-+                        val mid = (bin + 0.5) * 0.25
-+                        if (mid < start - 1e-6 || mid >= end + 1e-6) continue
-+                        SponsorAudioFeatures
-+                            .acoustic(samples, fb, padStart, bin, windowSamples)
-+                            .copyInto(acoustic, bin * 8)
-+                        acousticCounts[bin] = 1
-+                    }
++                processWindow(samples, windowSamples, padStart, start, end, accumulator, scratch, steps)
++                val percent = 20 + (end / duration * 65).toInt()
++                if (percent != lastPercent) {
++                    lastPercent = percent
++                    onProgress(percent)
 +                }
-+                onProgress(20 + (end / duration * 65).toInt())
 +                start = end
 +            }
 +        }
-+        for (bin in 0 until steps) {
-+            if (counts[bin] > 0) for (c in 0 until 512) features[bin * 512 + c] /= counts[bin].toFloat()
++        return finishHeadAndDecode(accumulator, steps, duration, onProgress, shouldYield)
++    }
++
++    /**
++     * Streams decoded audio through a rolling ~40 s in-memory window buffer, eliminating temporary
++     * PCM file writes/reads (~491 MiB/hr) while preserving bit-exact windowing and tail-absorb parity.
++     */
++    suspend fun inferAudioFile(
++        file: File,
++        onProgress: (Int) -> Unit,
++        shouldYield: () -> Boolean = { false },
++    ): Pair<Long, List<AdSkipInterval>> {
++        var estimatedDurationSec = 0.0
++        return inferPcmStream(
++            estimatedDurationSec = { estimatedDurationSec },
++            onProgress = onProgress,
++            shouldYield = shouldYield,
++        ) { onSamples ->
++            SponsorAudioDecoder.decodeStream(
++                file = file,
++                shouldYield = shouldYield,
++                onDurationEstimated = { estimatedDurationSec = it },
++                onSamples = onSamples,
++            )
 +        }
-+        fillGaps(features, counts, 512)
-+        fillGaps(acoustic, acousticCounts, 8)
++    }
++
++    internal suspend fun inferPcmStream(
++        estimatedDurationSec: () -> Double,
++        onProgress: (Int) -> Unit,
++        shouldYield: () -> Boolean = { false },
++        stream: suspend (onSamples: suspend (FloatArray, Int) -> Unit) -> Long,
++    ): Pair<Long, List<AdSkipInterval>> {
++        var accumulator: FeatureAccumulator? = null
++        val scratch = SponsorAudioFeatures.Scratch()
++        // Initial rolling buffer holds 40 s of 16 kHz mono float32 (~2.56 MiB).
++        var rolling = FloatArray(40 * SAMPLE_RATE)
++        var bufferStartSample = 0L
++        var bufferedCount = 0
++        var start = 0.0
++        var lastPercent = -1
++
++        fun getAccumulator(): FeatureAccumulator {
++            val existing = accumulator
++            if (existing != null) return existing
++            val est = estimatedDurationSec()
++            val initialSteps = if (est > 0.0) {
++                minOf(INITIAL_MAX_STEPS, stepsForDuration(est) + 16)
++            } else {
++                1024
++            }
++            return FeatureAccumulator(initialSteps).also { accumulator = it }
++        }
++
++        val totalSamples = stream { chunk, count ->
++            if (bufferedCount + count > rolling.size) {
++                val needed = bufferedCount + count
++                val grown = FloatArray(maxOf(needed, rolling.size + 4 * SAMPLE_RATE))
++                rolling.copyInto(grown, 0, 0, bufferedCount)
++                rolling = grown
++            }
++            chunk.copyInto(rolling, bufferedCount, 0, count)
++            bufferedCount += count
++
++            // Wait until 36 s past `start` is buffered so we know for certain the episode does not
++            // end in a < 6 s tail that must be absorbed into this window.
++            while (bufferStartSample + bufferedCount >= Math.rint((start + 36.0) * SAMPLE_RATE).toLong()) {
++                currentCoroutineContext().ensureActive()
++                if (shouldYield()) throw CancellationException("SponsorSkipperNet inference yielded")
++                val end = start + 30.0
++                val sampleStart = Math.rint(maxOf(0.0, start - 2.0) * SAMPLE_RATE).toLong()
++                val sampleEnd = Math.rint((end + 2.0) * SAMPLE_RATE).toLong()
++                val offset = (sampleStart - bufferStartSample).toInt()
++                val windowSamples = (sampleEnd - sampleStart).toInt()
++                if (offset > 0) {
++                    rolling.copyInto(rolling, 0, offset, bufferedCount)
++                    bufferedCount -= offset
++                    bufferStartSample = sampleStart
++                }
++                val acc = getAccumulator()
++                val padStart = sampleStart.toDouble() / SAMPLE_RATE
++                val maxBin = ceil(end * 4).toInt()
++                acc.ensureCapacity(maxBin)
++                processWindow(rolling, windowSamples, padStart, start, end, acc, scratch, acc.capacity)
++                start = end
++                val nextSampleStart = Math.rint(maxOf(0.0, start - 2.0) * SAMPLE_RATE).toLong()
++                val drop = (nextSampleStart - bufferStartSample).toInt()
++                if (drop > 0) {
++                    val remaining = (bufferedCount - drop).coerceAtLeast(0)
++                    if (remaining > 0) {
++                        rolling.copyInto(rolling, 0, drop, bufferedCount)
++                    }
++                    bufferedCount = remaining
++                    bufferStartSample = nextSampleStart
++                }
++                val est = estimatedDurationSec()
++                if (est > 0.0) {
++                    val percent = (end / est * 85).toInt().coerceIn(0, 84)
++                    if (percent > lastPercent) {
++                        lastPercent = percent
++                        onProgress(percent)
++                    }
++                }
++            }
++        }
++
++        val duration = totalSamples.toDouble() / SAMPLE_RATE
++        val steps = stepsForDuration(duration)
++        val acc = getAccumulator()
++        acc.ensureCapacity(steps)
++        while (start < duration) {
++            currentCoroutineContext().ensureActive()
++            if (shouldYield()) throw CancellationException("SponsorSkipperNet inference yielded")
++            var end = minOf(duration, start + 30.0)
++            if (duration - end in 0.000001..5.999999) end = duration
++            val sampleStart = Math.rint(maxOf(0.0, start - 2.0) * SAMPLE_RATE).toLong()
++            val sampleEnd = minOf(totalSamples, Math.rint((end + 2.0) * SAMPLE_RATE).toLong())
++            val offset = (sampleStart - bufferStartSample).toInt()
++            val windowSamples = (sampleEnd - sampleStart).toInt()
++            if (offset > 0) {
++                rolling.copyInto(rolling, 0, offset, bufferedCount)
++                bufferedCount -= offset
++                bufferStartSample = sampleStart
++            }
++            val padStart = sampleStart.toDouble() / SAMPLE_RATE
++            processWindow(rolling, windowSamples, padStart, start, end, acc, scratch, steps)
++            val percent = (end / duration * 85).toInt().coerceIn(0, 85)
++            if (percent > lastPercent) {
++                lastPercent = percent
++                onProgress(percent)
++            }
++            start = end
++        }
++        return totalSamples to finishHeadAndDecode(acc, steps, duration, onProgress, shouldYield)
++    }
++
++    private fun processWindow(
++        samples: FloatArray,
++        windowSamples: Int,
++        padStart: Double,
++        start: Double,
++        end: Double,
++        accumulator: FeatureAccumulator,
++        scratch: SponsorAudioFeatures.Scratch,
++        maxSteps: Int,
++    ) {
++        val fbFlat = SponsorAudioFeatures.fbankFlat(samples, windowSamples, scratch)
++        val fbFrames = fbFlat.size / 80
++        if (fbFrames <= 0) return
++        val speech = SponsorAudioFeatures.lfrFlat(fbFlat, fbFrames, means, scales)
++        val encoded = encode(speech)
++        val features = accumulator.features
++        val counts = accumulator.counts
++        for (frame in 0 until encoded.size / 512) {
++            val time = padStart + (frame + 0.5) * 0.06
++            val bin = floor(time * 4).toInt()
++            if (time < start - 1e-6 || time >= end + 1e-6 || bin !in 0 until maxSteps) continue
++            val featBase = bin * 512
++            val encBase = frame * 512
++            for (channel in 0 until 512) features[featBase + channel] += encoded[encBase + channel]
++            counts[bin]++
++        }
++        val acoustic = accumulator.acoustic
++        val acousticCounts = accumulator.acousticCounts
++        for (bin in floor(start * 4).toInt() until minOf(maxSteps, ceil(end * 4).toInt())) {
++            val mid = (bin + 0.5) * 0.25
++            if (mid < start - 1e-6 || mid >= end + 1e-6) continue
++            SponsorAudioFeatures.acousticInto(
++                samples = samples,
++                fbFlat = fbFlat,
++                fbFrameCount = fbFrames,
++                startSec = padStart,
++                bin = bin,
++                sampleCount = windowSamples,
++                dest = acoustic,
++                destOffset = bin * 8,
++                scratch = scratch,
++            )
++            acousticCounts[bin] = 1
++        }
++    }
++
++    private suspend fun finishHeadAndDecode(
++        accumulator: FeatureAccumulator,
++        steps: Int,
++        duration: Double,
++        onProgress: (Int) -> Unit,
++        shouldYield: () -> Boolean,
++    ): List<AdSkipInterval> {
++        val features = accumulator.features
++        val acoustic = accumulator.acoustic
++        val counts = accumulator.counts
++        val acousticCounts = accumulator.acousticCounts
++        for (bin in 0 until steps) {
++            val count = counts[bin]
++            if (count > 0) {
++                val base = bin * 512
++                val inv = count.toFloat()
++                for (c in 0 until 512) features[base + c] /= inv
++            }
++        }
++        fillGaps(features, counts, steps, 512)
++        fillGaps(acoustic, acousticCounts, steps, 8)
 +        val frames = FloatArray(steps * 5)
 +        val boundaries = FloatArray(steps * 10)
 +        val offsets = FloatArray(steps * 10)
@@ -10888,6 +11396,31 @@ index 0000000000000000000000000000000000000000..3ed4eec9549006f802350508ae61f97c
 +        return SponsorSegmentDecoder.decode(frames, boundaries, offsets, video, duration)
 +    }
 +
++    private class FeatureAccumulator(initialCapacity: Int) {
++        var capacity: Int = initialCapacity.coerceIn(1, MAX_STEPS)
++            private set
++        var features = FloatArray(capacity * 512)
++            private set
++        var acoustic = FloatArray(capacity * 8)
++            private set
++        var counts = IntArray(capacity)
++            private set
++        var acousticCounts = IntArray(capacity)
++            private set
++
++        fun ensureCapacity(requiredSteps: Int) {
++            if (requiredSteps <= capacity) return
++            require(requiredSteps <= MAX_STEPS) { "Episode is too long for the experimental audio detector" }
++            val increment = maxOf(1024, minOf(capacity / 4, 4096))
++            val next = minOf(MAX_STEPS, maxOf(requiredSteps, capacity + increment))
++            features = features.copyOf(next * 512)
++            acoustic = acoustic.copyOf(next * 8)
++            counts = counts.copyOf(next)
++            acousticCounts = acousticCounts.copyOf(next)
++            capacity = next
++        }
++    }
++
 +    private fun encode(speech: FloatArray): FloatArray {
 +        val frames = speech.size / 560
 +        return floatTensor(speech, 1, frames.toLong(), 560).use { tensor ->
@@ -10928,19 +11461,104 @@ index 0000000000000000000000000000000000000000..3ed4eec9549006f802350508ae61f97c
 +    }
 +
 +    override fun close() {
-+        options.use {
-+            encoder.use {
-+                head.close()
++        encoderSession.use {
++            headSession.close()
++        }
++    }
++
++    private fun openModelSession(
++        directory: File,
++        modelName: String,
++        optimizedName: String,
++        cacheOptimizedModel: Boolean,
++    ): NativeSession {
++        val source = File(directory, modelName)
++        if (!cacheOptimizedModel) return createModelSession(source)
++        val optimized = File(directory, optimizedName)
++        val marker = File(directory, "$optimizedName.verified")
++        val sourceStamp = "${source.cacheStamp()}|${environment.version}|${System.getProperty("os.arch")}"
++
++        fun expectedMarker() = "$sourceStamp\n${optimized.cacheStamp()}"
++
++        if (optimized.isFile && runCatching { marker.readText(Charsets.UTF_8) }.getOrNull() == expectedMarker()) {
++            try {
++                return createModelSession(optimized)
++            } catch (error: OrtException) {
++                Timber.w(error, "Cached SponsorSkipperNet ORT graph rejected for %s; rebuilding", modelName)
++            }
++        }
++        marker.delete()
++        optimized.delete()
++
++        val staged = try {
++            File.createTempFile("model-optimized-", ".ort", directory)
++        } catch (_: IOException) {
++            return createModelSession(source)
++        }
++        try {
++            val loaded = createModelSession(source, optimizedOutput = staged)
++            if (staged.length() > 0L && (staged.renameTo(optimized) || (optimized.isFile && optimized.delete() && staged.renameTo(optimized)))) {
++                runCatching { marker.writeText(expectedMarker(), Charsets.UTF_8) }
++            }
++            return loaded
++        } catch (_: OrtException) {
++            return createModelSession(source)
++        } finally {
++            staged.delete()
++        }
++    }
++
++    private fun createModelSession(
++        model: File,
++        optimizedOutput: File? = null,
++    ): NativeSession {
++        val options = OrtSession.SessionOptions()
++        try {
++            val optLevel = if (model.extension == "ort") {
++                OrtSession.SessionOptions.OptLevel.NO_OPT
++            } else {
++                OrtSession.SessionOptions.OptLevel.ALL_OPT
++            }
++            options.setIntraOpNumThreads(2)
++            options.setInterOpNumThreads(1)
++            options.setOptimizationLevel(optLevel)
++            options.setMemoryPatternOptimization(true)
++            runCatching { options.addConfigEntry("session.intra_op.allow_spinning", "0") }
++            runCatching { options.addConfigEntry("session.inter_op.allow_spinning", "0") }
++            if (optimizedOutput != null) {
++                options.setOptimizedModelFilePath(optimizedOutput.absolutePath)
++                options.addConfigEntry("session.save_model_format", "ORT")
++            }
++            return NativeSession(environment.createSession(model.absolutePath, options), options)
++        } catch (error: Throwable) {
++            options.close()
++            throw error
++        }
++    }
++
++    private fun File.cacheStamp(): String = "${length()}:${lastModified()}"
++
++    private class NativeSession(
++        val session: OrtSession,
++        private val options: OrtSession.SessionOptions,
++    ) : Closeable {
++        override fun close() {
++            try {
++                session.close()
++            } finally {
++                options.close()
 +            }
 +        }
 +    }
 +
 +    companion object {
 +        private const val SAMPLE_RATE = 16_000
++        private const val MAX_STEPS = 100_000
++        private const val INITIAL_MAX_STEPS = 16_384
 +
 +        internal fun stepsForDuration(durationSeconds: Double): Int {
 +            val steps = ceil(durationSeconds * 4).toInt()
-+            require(steps in 1..100_000) { "Episode is too long for the experimental audio detector" }
++            require(steps in 1..MAX_STEPS) { "Episode is too long for the experimental audio detector" }
 +            return steps
 +        }
 +
@@ -10962,15 +11580,16 @@ index 0000000000000000000000000000000000000000..3ed4eec9549006f802350508ae61f97c
 +        private fun fillGaps(
 +            values: FloatArray,
 +            counts: IntArray,
++            steps: Int,
 +            width: Int,
 +        ) {
-+            for (i in 1 until counts.size) {
++            for (i in 1 until steps) {
 +                if (counts[i] == 0 && counts[i - 1] > 0) {
 +                    values.copyInto(values, i * width, (i - 1) * width, i * width)
 +                    counts[i] = 1
 +                }
 +            }
-+            for (i in counts.size - 2 downTo 0) {
++            for (i in steps - 2 downTo 0) {
 +                if (counts[i] == 0 && counts[i + 1] > 0) {
 +                    values.copyInto(values, i * width, (i + 1) * width, (i + 2) * width)
 +                    counts[i] = 1
@@ -11143,10 +11762,10 @@ index 0000000000000000000000000000000000000000..1383ed73d56569e8166e96f1c3994436
 +}
 diff --git a/modules/services/repositories/src/main/java/au/com/shiftyjelly/pocketcasts/repositories/adskipping/audio/SponsorSkipperAudio.kt b/modules/services/repositories/src/main/java/au/com/shiftyjelly/pocketcasts/repositories/adskipping/audio/SponsorSkipperAudio.kt
 new file mode 100644
-index 0000000000000000000000000000000000000000..23a6666c10111aa1ab25c15a136a66db8d62cb0d
+index 0000000000000000000000000000000000000000..c267a6a4a38e38ab5769413eb70a477b7ccf1662
 --- /dev/null
 +++ b/modules/services/repositories/src/main/java/au/com/shiftyjelly/pocketcasts/repositories/adskipping/audio/SponsorSkipperAudio.kt
-@@ -0,0 +1,217 @@
+@@ -0,0 +1,215 @@
 +package au.com.shiftyjelly.pocketcasts.repositories.adskipping.audio
 +
 +import android.content.Context
@@ -11178,7 +11797,9 @@ index 0000000000000000000000000000000000000000..23a6666c10111aa1ab25c15a136a66db
 +    private const val IDLE_UNLOAD_MS = 60_000L
 +    private val installMutex = Mutex()
 +    private val scanMutex = Mutex()
-+    private val inferenceCache = InferenceCache(CoroutineScope(SupervisorJob() + Dispatchers.IO), ::SponsorInference)
++    private val inferenceCache = InferenceCache(CoroutineScope(SupervisorJob() + Dispatchers.IO)) { dir ->
++        SponsorInference(dir, cacheOptimizedModel = true)
++    }
 +    private val hashes = mapOf(
 +        "sensevoice_encoder.onnx" to "c9e6e4eee9361bc2c1c03cd583c47e1380f4a17307ff7cb59f68a2c2f802b339",
 +        "sponsor_head.onnx" to "84e585a8db24ff0dd588b953c66d3312619a9d9f54b1c6307ba0505854aa924f",
@@ -11282,21 +11903,17 @@ index 0000000000000000000000000000000000000000..23a6666c10111aa1ab25c15a136a66db
 +        scanMutex.withLock {
 +            if (shouldYield()) throw CancellationException("SponsorSkipperNet scan yielded")
 +            val directory = modelDirectory(context)
-+            val pcm = File.createTempFile("sponsorskipper-", ".pcm", context.cacheDir)
 +            val started = System.nanoTime()
-+            try {
-+                val samples = SponsorAudioDecoder.decode(file, pcm, onProgress, shouldYield)
-+                val intervals = inferenceCache.withModel(directory) { it.infer(pcm, onProgress, shouldYield) }
-+                Timber.i(
-+                    "SponsorSkipperNet v1.1: %.1fs audio, %.1fs CPU scan, %d sponsor intervals",
-+                    samples / 16000.0,
-+                    (System.nanoTime() - started) / 1e9,
-+                    intervals.size,
-+                )
-+                intervals
-+            } finally {
-+                pcm.delete()
++            val (samples, intervals) = inferenceCache.withModel(directory) {
++                it.inferAudioFile(file, onProgress, shouldYield)
 +            }
++            Timber.i(
++                "SponsorSkipperNet v1.1: %.1fs audio, %.1fs CPU scan, %d sponsor intervals",
++                samples / 16000.0,
++                (System.nanoTime() - started) / 1e9,
++                intervals.size,
++            )
++            intervals
 +        }
 +    }
 +
@@ -11753,19 +12370,21 @@ index 0000000000000000000000000000000000000000..9ccc4a538c44eb4d257915be29dff72b
 +}
 diff --git a/modules/services/repositories/src/main/java/au/com/shiftyjelly/pocketcasts/repositories/adskipping/sponsorsieve/FastBertHybridInference.kt b/modules/services/repositories/src/main/java/au/com/shiftyjelly/pocketcasts/repositories/adskipping/sponsorsieve/FastBertHybridInference.kt
 new file mode 100644
-index 0000000000000000000000000000000000000000..b9d1a95fa1926e4526b6b71bdcea30432861cc09
+index 0000000000000000000000000000000000000000..b8c508a74ddf5bab2d63b69746c61f3af7660a2d
 --- /dev/null
 +++ b/modules/services/repositories/src/main/java/au/com/shiftyjelly/pocketcasts/repositories/adskipping/sponsorsieve/FastBertHybridInference.kt
-@@ -0,0 +1,309 @@
+@@ -0,0 +1,337 @@
 +package au.com.shiftyjelly.pocketcasts.repositories.adskipping.sponsorsieve
 +
 +import ai.onnxruntime.OnnxTensor
 +import ai.onnxruntime.OrtEnvironment
++import ai.onnxruntime.OrtException
 +import ai.onnxruntime.OrtSession
 +import au.com.shiftyjelly.pocketcasts.repositories.adskipping.AdSkipInterval
 +import au.com.shiftyjelly.pocketcasts.repositories.adskipping.NumberedUtterance
 +import java.io.Closeable
 +import java.io.File
++import java.io.IOException
 +import java.nio.LongBuffer
 +import kotlin.math.exp
 +import kotlinx.coroutines.CancellationException
@@ -11797,12 +12416,13 @@ index 0000000000000000000000000000000000000000..b9d1a95fa1926e4526b6b71bdcea3043
 +    private val sepId = config.optInt("sep_token_id", 102).toLong()
 +    private val environment = OrtEnvironment.getEnvironment()
 +    private val tinySession = openSession(tinyDir)
-+    private val verifierSession = try {
-+        openSession(verifierDir)
-+    } catch (error: Throwable) {
-+        tinySession.close()
-+        throw error
-+    }
++    private val verifierLock = Any()
++
++    @Volatile
++    private var verifierSession: OrtSession? = null
++
++    @Volatile
++    private var closed = false
 +
 +    suspend fun infer(
 +        utterances: List<NumberedUtterance>,
@@ -11877,13 +12497,14 @@ index 0000000000000000000000000000000000000000..b9d1a95fa1926e4526b6b71bdcea3043
 +        )
 +
 +        var lastEmitted = emptyList<AdSkipInterval>()
++        val verifier = getOrOpenVerifierSession()
 +        val verifierProbs = SponsorSieveWindowProbabilities(owner, utterances.size)
 +        for ((index, start) in selectedStarts.withIndex()) {
 +            currentCoroutineContext().ensureActive()
 +            if (shouldYield()) throw CancellationException("Hybrid Fast verifier yielded")
 +            val end = minOf(totalTokens, start + body)
 +            val sliceLen = end - start
-+            val logits = runWindow(verifierSession, tokenIds, start, sliceLen, reusableIds)
++            val logits = runWindow(verifier, tokenIds, start, sliceLen, reusableIds)
 +            accumulatePaidAdProbs(logits, start, sliceLen, verifierProbs)
 +            onProgress(15 + ((index + 1) * 85 / selectedStarts.size).coerceIn(0, 85))
 +            if (onPartialIntervals != null && index + 1 < selectedStarts.size) {
@@ -11961,6 +12582,14 @@ index 0000000000000000000000000000000000000000..b9d1a95fa1926e4526b6b71bdcea3043
 +        }
 +    }
 +
++    private fun getOrOpenVerifierSession(): OrtSession {
++        verifierSession?.let { return it }
++        return synchronized(verifierLock) {
++            check(!closed) { "FastBertHybridInference is closed" }
++            verifierSession ?: openSession(verifierDir).also { verifierSession = it }
++        }
++    }
++
 +    private fun openSession(modelDir: File): OrtSession {
 +        val source = File(modelDir, "model_int8.onnx")
 +        if (!cacheOptimizedModel) {
@@ -11970,7 +12599,7 @@ index 0000000000000000000000000000000000000000..b9d1a95fa1926e4526b6b71bdcea3043
 +        }
 +        val cache = File(modelDir, OPTIMIZED_MODEL_NAME)
 +        val marker = File(modelDir, OPTIMIZED_MARKER_NAME)
-+        val sourceStamp = source.cacheStamp()
++        val sourceStamp = "${source.cacheStamp()}|${environment.version}|${System.getProperty("os.arch")}"
 +        if (cache.isFile && marker.matchesCacheMarker("$sourceStamp\n${cache.cacheStamp()}")) {
 +            val cached = runCatching {
 +                createOptions(OrtSession.SessionOptions.OptLevel.NO_OPT).use { opts ->
@@ -11985,11 +12614,23 @@ index 0000000000000000000000000000000000000000..b9d1a95fa1926e4526b6b71bdcea3043
 +        }
 +        cache.delete()
 +        marker.delete()
-+        val staged = File(modelDir, "$OPTIMIZED_MODEL_NAME.part")
-+        staged.delete()
++        val staged = try {
++            File.createTempFile("model-optimized-", ".ort", modelDir)
++        } catch (_: IOException) {
++            return createOptions().use { opts ->
++                environment.createSession(source.absolutePath, opts)
++            }
++        }
 +        val session = try {
 +            createOptions().use { opts ->
 +                opts.setOptimizedModelFilePath(staged.absolutePath)
++                opts.addConfigEntry("session.save_model_format", "ORT")
++                environment.createSession(source.absolutePath, opts)
++            }
++        } catch (error: OrtException) {
++            Timber.w(error, "Could not serialize optimized Hybrid Fast ORT graph in %s; loading ONNX directly", modelDir.name)
++            staged.delete()
++            return createOptions().use { opts ->
 +                environment.createSession(source.absolutePath, opts)
 +            }
 +        } catch (error: Throwable) {
@@ -12021,7 +12662,11 @@ index 0000000000000000000000000000000000000000..b9d1a95fa1926e4526b6b71bdcea3043
 +    }
 +
 +    override fun close() {
-+        runCatching { verifierSession.close() }
++        val verifier = synchronized(verifierLock) {
++            closed = true
++            verifierSession.also { verifierSession = null }
++        }
++        runCatching { verifier?.close() }
 +        runCatching { tinySession.close() }
 +    }
 +
@@ -12319,7 +12964,7 @@ index 0000000000000000000000000000000000000000..7e5326ee1ad4510d7aeb36ed8acf7530
 +}
 diff --git a/modules/services/repositories/src/main/java/au/com/shiftyjelly/pocketcasts/repositories/adskipping/sponsorsieve/SponsorSieveClassifier.kt b/modules/services/repositories/src/main/java/au/com/shiftyjelly/pocketcasts/repositories/adskipping/sponsorsieve/SponsorSieveClassifier.kt
 new file mode 100644
-index 0000000000000000000000000000000000000000..dc3525729e6fb2277a6891d17ba0f6f7d1c2171f
+index 0000000000000000000000000000000000000000..33e872a40af2b6930525da1edd0fa1b30c68bd0b
 --- /dev/null
 +++ b/modules/services/repositories/src/main/java/au/com/shiftyjelly/pocketcasts/repositories/adskipping/sponsorsieve/SponsorSieveClassifier.kt
 @@ -0,0 +1,330 @@
@@ -12441,7 +13086,7 @@ index 0000000000000000000000000000000000000000..dc3525729e6fb2277a6891d17ba0f6f7
 +        if (shouldYield()) throw CancellationException("SponsorSieve scan yielded")
 +        val tuned = isDimensity1080Tuned
 +        // Benchmark-selected coarse utterance decoding outperformed fine phrase decoding on the
-+        // independent MinusPod set (19.42 vs 22.49 editorial s/h; 73.4% vs 64.9% IoU break precision).
++        // independent held-out set (19.42 vs 22.49 editorial s/h; 73.4% vs 64.9% IoU break precision).
 +        val utterances = AdUtteranceBuilder.build(segments, silenceRangesMs)
 +        if (utterances.isEmpty()) return@withContext emptyList()
 +        val effectiveSilences = if (silenceRangesMs.isNotEmpty()) {
@@ -13430,7 +14075,7 @@ index 0000000000000000000000000000000000000000..4f74f7c99b42951d45407a82b5cddf28
 +    }
 +}
 diff --git a/modules/services/repositories/src/main/java/au/com/shiftyjelly/pocketcasts/repositories/download/DownloadEpisodeWorker.kt b/modules/services/repositories/src/main/java/au/com/shiftyjelly/pocketcasts/repositories/download/DownloadEpisodeWorker.kt
-index 8ba65fafbf1a9f62da06290fa62f64242fed817d..b5b4bb73eaf182131e64eb2f7ddacd5114a9ff34 100644
+index 8ba65fafbf1a9f62da06290fa62f64242fed817d..16a9c70e14dd46c5b7b4520bb84e23818cbee695 100644
 --- a/modules/services/repositories/src/main/java/au/com/shiftyjelly/pocketcasts/repositories/download/DownloadEpisodeWorker.kt
 +++ b/modules/services/repositories/src/main/java/au/com/shiftyjelly/pocketcasts/repositories/download/DownloadEpisodeWorker.kt
 @@ -22,6 +22,7 @@ import au.com.shiftyjelly.pocketcasts.analytics.SourceView
@@ -13441,18 +14086,73 @@ index 8ba65fafbf1a9f62da06290fa62f64242fed817d..b5b4bb73eaf182131e64eb2f7ddacd51
  import au.com.shiftyjelly.pocketcasts.repositories.download.DownloadEpisodeWorker.Companion.WORKER_TAG
  import au.com.shiftyjelly.pocketcasts.repositories.download.DownloadNotificationObserver.NotificationJob
  import au.com.shiftyjelly.pocketcasts.repositories.file.FileStorage
-@@ -159,6 +160,9 @@ class DownloadEpisodeWorker @AssistedInject constructor(
+@@ -38,6 +39,7 @@ import dagger.assisted.Assisted
+ import dagger.assisted.AssistedInject
+ import java.io.File
+ import java.io.IOException
++import java.io.InterruptedIOException
+ import java.net.SocketException
+ import java.net.SocketTimeoutException
+ import java.net.UnknownHostException
+@@ -105,6 +107,7 @@ class DownloadEpisodeWorker @AssistedInject constructor(
+         waitForWifi = args.waitForWifi,
+         onCall = { call ->
+             downloadCall = call
++            if (isStopped) call.cancel()
+         },
+         onResponse = { response ->
+             downloadError.httpStatusCode = response.code
+@@ -121,7 +124,8 @@ class DownloadEpisodeWorker @AssistedInject constructor(
+     )
+ 
+     private var notificationJob: NotificationJob? = null
+-    private var downloadCall: Call? = null
++
++    @Volatile private var downloadCall: Call? = null
+ 
+     override fun doWork(): Result {
+         if (!isStopped) {
+@@ -133,20 +137,18 @@ class DownloadEpisodeWorker @AssistedInject constructor(
+                 // Block the work until the state is dispatched to keep it consistent
+                 dispatchProgressData(isWorkExecuting = true).get()
+ 
+-                var episode = getEpisodeOrThrow()
++                val episode = getEpisodeOrThrow()
+                 prepareForegroundNotification(episode)
+ 
+-                episode = refreshDownloadUrlOrThrow(episode)
+-                resolvedEpisode = episode
+-                val downloadFile = getDownloadFileOrThrow(episode)
+-                val tempFile = fileStorage.getOrCreatePodcastEpisodeTempFile(episode)
++                if (isStopped) throw InterruptedIOException("Download stopped")
+ 
+-                val downloadResult = downloader.download(
+-                    episode = episode,
+-                    downloadFile = downloadFile,
+-                    tempFile = tempFile,
++                val publisherEpisode = refreshDownloadUrlOrThrow(episode)
++                resolvedEpisode = publisherEpisode
++                downloader.download(
++                    episode = publisherEpisode,
++                    downloadFile = getDownloadFileOrThrow(publisherEpisode),
++                    tempFile = fileStorage.getOrCreatePodcastEpisodeTempFile(publisherEpisode),
+                 )
+-                downloadResult
+             } catch (e: Throwable) {
+                 DownloadResult.ExceptionFailure(e)
+             }
+@@ -159,6 +161,9 @@ class DownloadEpisodeWorker @AssistedInject constructor(
          return when (val result = timedValue.value) {
              is DownloadResult.Success -> {
                  resolvedEpisode?.let { episodeDurationFixer.fixMissingDuration(it, result.file) }
-+                if (resolvedEpisode?.isAudio != false) {
++                if (resolvedEpisode?.isAudio == true) {
 +                    AdSkipScanWorker.enqueue(context, args.episodeUuid, result.file.path, args.podcastUuid)
 +                }
                  val data = Data.Builder()
                      .putString(DOWNLOAD_FILE_PATH_KEY, result.file.path)
                      .build()
 diff --git a/modules/services/repositories/src/main/java/au/com/shiftyjelly/pocketcasts/repositories/playback/PlaybackManager.kt b/modules/services/repositories/src/main/java/au/com/shiftyjelly/pocketcasts/repositories/playback/PlaybackManager.kt
-index 1462a3452f9efceb1ce0824e10f7b2dec93a5167..4452804a56af3da9b698c061f40f41d06b5525bb 100644
+index 1462a3452f9efceb1ce0824e10f7b2dec93a5167..44d9ef5c0df4c3a8648fa6091a740d3d962e15fd 100644
 --- a/modules/services/repositories/src/main/java/au/com/shiftyjelly/pocketcasts/repositories/playback/PlaybackManager.kt
 +++ b/modules/services/repositories/src/main/java/au/com/shiftyjelly/pocketcasts/repositories/playback/PlaybackManager.kt
 @@ -43,6 +43,9 @@ import au.com.shiftyjelly.pocketcasts.preferences.model.AutoAddUpNextLimitBehavi
@@ -13481,7 +14181,7 @@ index 1462a3452f9efceb1ce0824e10f7b2dec93a5167..4452804a56af3da9b698c061f40f41d0
  ) : FocusManager.FocusChangeListener,
      AudioNoisyManager.AudioBecomingNoisyListener,
      CoroutineScope {
-@@ -253,6 +258,49 @@ open class PlaybackManager @Inject constructor(
+@@ -253,6 +258,50 @@ open class PlaybackManager @Inject constructor(
      private var lastPlayedEpisodeUuid: String? = null
      private var lastTrackedAutoPlaySource: AutoPlaySource? = null
  
@@ -13498,6 +14198,7 @@ index 1462a3452f9efceb1ce0824e10f7b2dec93a5167..4452804a56af3da9b698c061f40f41d0
 +                override fun currentPlaybackState(): PlaybackState = playbackStateRelay.blockingFirst()
 +                override fun isPlaying(): Boolean = this@PlaybackManager.isPlaying()
 +                override suspend fun isCastConnected(): Boolean = castManager.isConnected()
++                override val isCastConnectedFlow: StateFlow<Boolean> get() = castManager.isConnectedFlow
 +                override fun isSleepBoundaryActive(): Boolean = isSleepAfterEpisodeEnabled() || isSleepAfterChapterEnabled()
 +                override fun crossesSleepBoundary(fromMs: Long, targetMs: Long): Boolean {
 +                    val state = playbackStateRelay.blockingFirst()
@@ -13531,7 +14232,7 @@ index 1462a3452f9efceb1ce0824e10f7b2dec93a5167..4452804a56af3da9b698c061f40f41d0
      private val lastPrefetchedEpisodeUuid = AtomicReference<String?>(null)
  
      private val resumptionHelper = ResumptionHelper(settings)
-@@ -1111,6 +1159,7 @@ open class PlaybackManager @Inject constructor(
+@@ -1111,6 +1160,7 @@ open class PlaybackManager @Inject constructor(
  
      suspend fun stop() {
          LogBuffer.i(LogBuffer.TAG_PLAYBACK, "Stopping playback")
@@ -13539,7 +14240,7 @@ index 1462a3452f9efceb1ce0824e10f7b2dec93a5167..4452804a56af3da9b698c061f40f41d0
  
          flushPendingContentTypeEvents()
  
-@@ -1188,8 +1237,8 @@ open class PlaybackManager @Inject constructor(
+@@ -1188,8 +1238,8 @@ open class PlaybackManager @Inject constructor(
          seekToTimeMsInternal(duration.inWholeMilliseconds.toInt())
      }
  
@@ -13550,7 +14251,7 @@ index 1462a3452f9efceb1ce0824e10f7b2dec93a5167..4452804a56af3da9b698c061f40f41d0
          val episode = getCurrentEpisode()
          if (episode != null) {
              episode.playedUpToMs = positionMs
-@@ -1199,14 +1248,19 @@ open class PlaybackManager @Inject constructor(
+@@ -1199,14 +1249,19 @@ open class PlaybackManager @Inject constructor(
              // if the player is sleeping still update the episode progress so the mini player progress still changes
              updateCurrentPositionInDatabase()
          } else {
@@ -13572,7 +14273,7 @@ index 1462a3452f9efceb1ce0824e10f7b2dec93a5167..4452804a56af3da9b698c061f40f41d0
          }
  
          withContext(Dispatchers.Main) {
-@@ -2025,6 +2079,7 @@ open class PlaybackManager @Inject constructor(
+@@ -2025,6 +2080,7 @@ open class PlaybackManager @Inject constructor(
      private var observeChaptersJob: Job? = null
  
      private fun onEpisodeChanged(episodeUuid: String) {
@@ -13580,7 +14281,7 @@ index 1462a3452f9efceb1ce0824e10f7b2dec93a5167..4452804a56af3da9b698c061f40f41d0
          observeChaptersJob?.cancel()
          observeChaptersJob = chapterManager.observerChaptersForEpisode(episodeUuid)
              .onEach { onChaptersAvailable(it) }
-@@ -2035,15 +2090,21 @@ open class PlaybackManager @Inject constructor(
+@@ -2035,15 +2091,21 @@ open class PlaybackManager @Inject constructor(
      private var observeChaptersSkipping: Job? = null
  
      private fun onChaptersAvailable(chapters: Chapters) {
@@ -13605,7 +14306,7 @@ index 1462a3452f9efceb1ce0824e10f7b2dec93a5167..4452804a56af3da9b698c061f40f41d0
                      skipToNextSelectedOrLastChapter()
                  }
              }
-@@ -2410,6 +2471,7 @@ open class PlaybackManager @Inject constructor(
+@@ -2410,6 +2472,7 @@ open class PlaybackManager @Inject constructor(
  
          player?.setPodcast(podcast)
          player?.setEpisode(episode, videoStreamPreferred)
@@ -13613,7 +14314,7 @@ index 1462a3452f9efceb1ce0824e10f7b2dec93a5167..4452804a56af3da9b698c061f40f41d0
  
          val playbackEffects = if (podcast != null && podcast.overrideGlobalEffects) {
              podcast.playbackEffects
-@@ -2770,6 +2832,8 @@ open class PlaybackManager @Inject constructor(
+@@ -2770,6 +2833,8 @@ open class PlaybackManager @Inject constructor(
              return
          }
  
@@ -13622,7 +14323,7 @@ index 1462a3452f9efceb1ce0824e10f7b2dec93a5167..4452804a56af3da9b698c061f40f41d0
          val durationMs = player?.durationMs()
          @Suppress("KotlinConstantConditions") // This is a false positive
          if (skipLast.isPositive() && durationMs.isPositive() && durationMs > skipLast) {
-@@ -3143,6 +3207,7 @@ open class PlaybackManager @Inject constructor(
+@@ -3143,6 +3208,7 @@ open class PlaybackManager @Inject constructor(
  
      enum class LastChangeFrom(val value: String) {
          OnInit("Init"),
@@ -14888,10 +15589,10 @@ index 0000000000000000000000000000000000000000..a17fc7329e2e5ac424e889cf33f1bdbb
 +}
 diff --git a/modules/services/repositories/src/test/java/au/com/shiftyjelly/pocketcasts/repositories/adskipping/AdSkipPlaybackControllerTest.kt b/modules/services/repositories/src/test/java/au/com/shiftyjelly/pocketcasts/repositories/adskipping/AdSkipPlaybackControllerTest.kt
 new file mode 100644
-index 0000000000000000000000000000000000000000..e4e56ff93c3aa74947c4635e68d7ca9d8c516bd2
+index 0000000000000000000000000000000000000000..5996c0a1e25e246e14039c5c51b42f602fcd70cd
 --- /dev/null
 +++ b/modules/services/repositories/src/test/java/au/com/shiftyjelly/pocketcasts/repositories/adskipping/AdSkipPlaybackControllerTest.kt
-@@ -0,0 +1,531 @@
+@@ -0,0 +1,547 @@
 +package au.com.shiftyjelly.pocketcasts.repositories.adskipping
 +
 +import android.content.Context
@@ -14900,6 +15601,7 @@ index 0000000000000000000000000000000000000000..e4e56ff93c3aa74947c4635e68d7ca9d
 +import au.com.shiftyjelly.pocketcasts.models.entity.PodcastEpisode
 +import au.com.shiftyjelly.pocketcasts.models.to.Chapter
 +import au.com.shiftyjelly.pocketcasts.models.to.Chapters
++import au.com.shiftyjelly.pocketcasts.repositories.adskipping.audio.SponsorSkipperAudio
 +import au.com.shiftyjelly.pocketcasts.repositories.adskipping.sponsorsieve.SponsorSieveClassifier
 +import au.com.shiftyjelly.pocketcasts.repositories.playback.PlaybackState
 +import au.com.shiftyjelly.pocketcasts.repositories.playback.Player
@@ -15203,7 +15905,7 @@ index 0000000000000000000000000000000000000000..e4e56ff93c3aa74947c4635e68d7ca9d
 +        val chapters = sponsorChapters(50, 60)
 +        fixture.controller.applySponsorChapters(chapters)
 +        whenever {
-+            fixture.analysis.fastAnalysis(any(), any(), any(), anyOrNull(), any(), any(), any(), any(), any())
++            fixture.analysis.fastAnalysis(any(), any(), any(), anyOrNull(), any(), any(), any(), anyOrNull(), any())
 +        } doSuspendableAnswer { invocation ->
 +            assertEquals(listOf(50_000L, 60_000L), invocation.getArgument<List<Long>>(5))
 +            assertEquals(listOf(50_000L..60_000L), invocation.getArgument<List<LongRange>>(8))
@@ -15239,7 +15941,7 @@ index 0000000000000000000000000000000000000000..e4e56ff93c3aa74947c4635e68d7ca9d
 +        val fixture = fixture(backgroundScope, file)
 +        val finishPrePass = CompletableDeferred<Unit>()
 +        whenever {
-+            fixture.analysis.fastAnalysis(any(), any(), any(), anyOrNull(), any(), any(), any(), any(), any())
++            fixture.analysis.fastAnalysis(any(), any(), any(), anyOrNull(), any(), any(), any(), anyOrNull(), any())
 +        } doSuspendableAnswer {
 +            finishPrePass.await()
 +            FastAdAnalysisResult(emptyList(), false, false, false)
@@ -15300,7 +16002,7 @@ index 0000000000000000000000000000000000000000..e4e56ff93c3aa74947c4635e68d7ca9d
 +    }
 +
 +    @Test
-+    fun `DAI observer consumes initial mapping and retries unavailable and failed gaps`() = runTest {
++    fun `DAI observer remaps transcripts and retries gaps only without direct audio detection`() = runTest {
 +        val file = temporaryFolder.newFile()
 +        val fixture = fixture(backgroundScope, file)
 +        val reference = listOf(AdSkipInterval(60_000L, 90_000L, true))
@@ -15320,6 +16022,15 @@ index 0000000000000000000000000000000000000000..e4e56ff93c3aa74947c4635e68d7ca9d
 +        fixture.controller.prepare(fixture.episode, false)
 +        runCurrent()
 +        assertEquals(remapped, fixture.controller.adIntervals.value)
++        if (SponsorSkipperAudio.enabled) {
++            fixture.modelState.value = EnglishAdSpeechModel.State.Installed
++            fixture.mappingVersion.value++
++            runCurrent()
++            assertEquals(remapped, fixture.controller.adIntervals.value)
++            verify(fixture.analysis, never()).currentDaiInsertionGaps(any())
++            verify(fixture.analysis, never()).scanDaiWindowsIfReady(any(), any(), anyOrNull())
++            return@runTest
++        }
 +        verify(fixture.analysis).scanDaiWindowsIfReady(file, gaps, null)
 +
 +        fixture.modelState.value = EnglishAdSpeechModel.State.Installed
@@ -15359,7 +16070,11 @@ index 0000000000000000000000000000000000000000..e4e56ff93c3aa74947c4635e68d7ca9d
 +        verify(fixture.host).ensureChaptersObserved("episode")
 +    }
 +
-+    private suspend fun fixture(scope: CoroutineScope, file: File? = null): Fixture {
++    private suspend fun fixture(
++        scope: CoroutineScope,
++        file: File? = null,
++        episodeOverride: PodcastEpisode? = null,
++    ): Fixture {
 +        val flags = mock<FeatureProvider>()
 +        whenever(flags.hasFeature(Feature.LOCAL_DOWNLOAD_AD_SKIP)).thenReturn(true)
 +        whenever(flags.isEnabled(Feature.LOCAL_DOWNLOAD_AD_SKIP)).thenReturn(true)
@@ -15370,14 +16085,16 @@ index 0000000000000000000000000000000000000000..e4e56ff93c3aa74947c4635e68d7ca9d
 +        whenever(context.packageName).thenReturn("test")
 +        val appInfo = mock<ApplicationInfo>()
 +        whenever(packages.getApplicationInfo("test", PackageManager.GET_META_DATA)).thenReturn(appInfo)
-+        val episode = mock<PodcastEpisode>()
-+        whenever(episode.uuid).thenReturn("episode")
-+        whenever(episode.podcastUuid).thenReturn("podcast")
-+        whenever(episode.isAudio).thenReturn(true)
-+        whenever(episode.isDownloaded).thenReturn(file != null)
-+        whenever(episode.downloadedFilePath).thenReturn(file?.absolutePath)
++        val episode = episodeOverride ?: mock<PodcastEpisode>().also { ep ->
++            whenever(ep.uuid).thenReturn("episode")
++            whenever(ep.podcastUuid).thenReturn("podcast")
++            whenever(ep.isAudio).thenReturn(true)
++            whenever(ep.isDownloaded).thenReturn(file != null)
++            whenever(ep.downloadedFilePath).thenReturn(file?.absolutePath)
++        }
 +        val player = mock<Player>()
 +        whenever(player.filePath).thenReturn(file?.absolutePath)
++        whenever(player.isStreaming).thenReturn(file == null)
 +        val host = mock<AdSkipPlaybackController.Host>()
 +        whenever(host.getCurrentEpisode()).thenReturn(episode)
 +        whenever(host.currentPlayer()).thenReturn(player)
@@ -15409,7 +16126,7 @@ index 0000000000000000000000000000000000000000..e4e56ff93c3aa74947c4635e68d7ca9d
 +    )
 +
 +    private suspend fun AdSkipAnalysis.stubFastResult(result: FastAdAnalysisResult) {
-+        whenever(fastAnalysis(any(), any(), any(), anyOrNull(), any(), any(), any(), any(), any())).thenReturn(result)
++        whenever(fastAnalysis(any(), any(), any(), anyOrNull(), any(), any(), any(), anyOrNull(), any())).thenReturn(result)
 +    }
 +
 +    private inner class Fixture(
@@ -17446,10 +18163,10 @@ index 0000000000000000000000000000000000000000..57b6ab85e4f3b3dc1f5a8b4d1ba6f614
 +}
 diff --git a/modules/services/repositories/src/test/java/au/com/shiftyjelly/pocketcasts/repositories/adskipping/audio/SponsorSkipperParityTest.kt b/modules/services/repositories/src/test/java/au/com/shiftyjelly/pocketcasts/repositories/adskipping/audio/SponsorSkipperParityTest.kt
 new file mode 100644
-index 0000000000000000000000000000000000000000..d22d3847b04f70a21d32f493871a97267e3b01d9
+index 0000000000000000000000000000000000000000..d39e973535a877da13335a739023275100babf55
 --- /dev/null
 +++ b/modules/services/repositories/src/test/java/au/com/shiftyjelly/pocketcasts/repositories/adskipping/audio/SponsorSkipperParityTest.kt
-@@ -0,0 +1,125 @@
+@@ -0,0 +1,157 @@
 +package au.com.shiftyjelly.pocketcasts.repositories.adskipping.audio
 +
 +import java.io.File
@@ -17540,6 +18257,38 @@ index 0000000000000000000000000000000000000000..d22d3847b04f70a21d32f493871a9726
 +            assertTrue(intervals.isEmpty())
 +            assertTrue(progress.isNotEmpty())
 +            assertTrue(progress.zipWithNext().all { (a, b) -> b >= a })
++
++            // Verify rolling-buffer streaming path matches disk-based infer across merged short tails
++            // and underestimated VBR durations (e.g., 63 s audio with a 30 s header estimate).
++            val pcm63 = File.createTempFile("sponsorskipper-63s", ".pcm")
++            try {
++                val totalSamples63 = 63 * 16_000
++                val chunkBytes = ByteArray(16_000 * 4)
++                pcm63.outputStream().use { output -> repeat(63) { output.write(chunkBytes) } }
++                SponsorInference(File(path)).use { inference ->
++                    val diskIntervals = inference.infer(pcm63, onProgress = {})
++                    val streamProgress = mutableListOf<Int>()
++                    val (streamSamples, streamIntervals) = inference.inferPcmStream(
++                        estimatedDurationSec = { 30.0 },
++                        onProgress = { percent -> streamProgress += percent },
++                    ) { onSamples ->
++                        val chunk = FloatArray(4_096)
++                        var remaining = totalSamples63
++                        while (remaining > 0) {
++                            val n = minOf(chunk.size, remaining)
++                            onSamples(chunk, n)
++                            remaining -= n
++                        }
++                        totalSamples63.toLong()
++                    }
++                    assertEquals(totalSamples63.toLong(), streamSamples)
++                    assertEquals(diskIntervals, streamIntervals)
++                    assertTrue(streamProgress.isNotEmpty())
++                    assertTrue(streamProgress.zipWithNext().all { (a, b) -> b >= a })
++                }
++            } finally {
++                pcm63.delete()
++            }
 +        } finally {
 +            pcm.delete()
 +        }
@@ -17577,10 +18326,10 @@ index 0000000000000000000000000000000000000000..d22d3847b04f70a21d32f493871a9726
 +}
 diff --git a/modules/services/repositories/src/test/java/au/com/shiftyjelly/pocketcasts/repositories/adskipping/sponsorsieve/FastBertHybridParityTest.kt b/modules/services/repositories/src/test/java/au/com/shiftyjelly/pocketcasts/repositories/adskipping/sponsorsieve/FastBertHybridParityTest.kt
 new file mode 100644
-index 0000000000000000000000000000000000000000..3dd721db95069084c286e1581435b7cf15418460
+index 0000000000000000000000000000000000000000..9b1699e0b4c2aab42a531bae819ea40c81f1d521
 --- /dev/null
 +++ b/modules/services/repositories/src/test/java/au/com/shiftyjelly/pocketcasts/repositories/adskipping/sponsorsieve/FastBertHybridParityTest.kt
-@@ -0,0 +1,137 @@
+@@ -0,0 +1,170 @@
 +package au.com.shiftyjelly.pocketcasts.repositories.adskipping.sponsorsieve
 +
 +import au.com.shiftyjelly.pocketcasts.repositories.adskipping.NumberedUtterance
@@ -17589,6 +18338,7 @@ index 0000000000000000000000000000000000000000..3dd721db95069084c286e1581435b7cf
 +import kotlinx.coroutines.runBlocking
 +import org.junit.Assert.assertArrayEquals
 +import org.junit.Assert.assertEquals
++import org.junit.Assert.assertFalse
 +import org.junit.Assert.assertTrue
 +import org.junit.Assume.assumeTrue
 +import org.junit.Rule
@@ -17692,14 +18442,46 @@ index 0000000000000000000000000000000000000000..3dd721db95069084c286e1581435b7cf
 +        }
 +        assertTrue("Expected sponsor break detection, got $firstRun", firstRun.isNotEmpty())
 +        assertTrue("Detected interval should overlap ad region (36s..71s): $firstRun", firstRun.any { it.startMs < 71_000L && it.endMs > 36_000L })
-+        assertTrue(File(copyDir, "tiny/model_optimized.ort").length() > 0L)
-+        assertTrue(File(copyDir, "minilm6l/model_optimized.ort").length() > 0L)
++        val tinyCache = File(copyDir, "tiny/model_optimized.ort")
++        val verifierCache = File(copyDir, "minilm6l/model_optimized.ort")
++        assertTrue(tinyCache.length() > 0L)
++        assertTrue(verifierCache.length() > 0L)
++        val tinyModifiedBefore = tinyCache.lastModified()
++        val verifierModifiedBefore = verifierCache.lastModified()
 +
-+        // Second run reuses cached .ort graphs and produces identical intervals.
++        // Second run reuses cached .ort graphs without rebuilding and produces identical intervals.
 +        val secondRun = FastBertHybridInference(copyDir, cacheOptimizedModel = true).use { engine ->
 +            engine.infer(utterances)
 +        }
 +        assertEquals(firstRun, secondRun)
++        assertEquals("Expected tiny .ort graph to be reused, not rebuilt", tinyModifiedBefore, tinyCache.lastModified())
++        assertEquals("Expected minilm6l .ort graph to be reused, not rebuilt", verifierModifiedBefore, verifierCache.lastModified())
++
++        // Ad-free transcript should not eagerly open/optimize the MiniLM-6L verifier session.
++        val cleanCopyDir = temp.newFolder()
++        listOf("tiny/model_int8.onnx", "tiny/config.json", "minilm6l/model_int8.onnx", "minilm6l/config.json", "tokenizer.json")
++            .forEach { rel ->
++                val dest = File(cleanCopyDir, rel)
++                dest.parentFile?.mkdirs()
++                File(source, rel).copyTo(dest)
++            }
++        val cleanUtterances = List(12) { index ->
++            NumberedUtterance(
++                index,
++                index * 6_000L,
++                (index + 1) * 6_000L,
++                "We analyzed the quarterly engineering metrics and discussed software architecture changes.",
++            )
++        }
++        val cleanRun = FastBertHybridInference(cleanCopyDir, cacheOptimizedModel = true).use { engine ->
++            engine.infer(cleanUtterances)
++        }
++        assertTrue("Expected no ads for clean transcript, got $cleanRun", cleanRun.isEmpty())
++        assertTrue(File(cleanCopyDir, "tiny/model_optimized.ort").length() > 0L)
++        assertFalse(
++            "Verifier should remain unopened when scout finds no candidates",
++            File(cleanCopyDir, "minilm6l/model_optimized.ort").exists(),
++        )
 +
 +        // Cooperative yield cancels cleanly.
 +        val yielded = runCatching {
@@ -26502,7 +27284,7 @@ index 0000000000000000000000000000000000000000..f0b8ac39a215b7a9c92f7f624c041c76
 +    main()
 diff --git a/scripts/sponsorsieve/distill_dimensity1080.py b/scripts/sponsorsieve/distill_dimensity1080.py
 new file mode 100644
-index 0000000000000000000000000000000000000000..a8e8c9c4ac5c218ee74f6f27536a135f0261aada
+index 0000000000000000000000000000000000000000..673d30a8bb2dcfaf7c76165a2be8a130f7444295
 --- /dev/null
 +++ b/scripts/sponsorsieve/distill_dimensity1080.py
 @@ -0,0 +1,937 @@
@@ -27401,11 +28183,11 @@ index 0000000000000000000000000000000000000000..a8e8c9c4ac5c218ee74f6f27536a135f
 +
 +def main():
 +    ap = argparse.ArgumentParser()
-+    ap.add_argument("--teacher-dir", required=True)
-+    ap.add_argument("--corpus", required=True)
++    ap.add_argument("--teacher-dir", default=r"C:\Users\Ay\.t3\scratch\sponsorsieve-weights")
++    ap.add_argument("--corpus", default=r"C:\Users\Ay\pocket-casts-ad-corpus\corpus_transcripts.jsonl")
 +    ap.add_argument("--extra-corpus", action="append", default=[])
-+    ap.add_argument("--holdout-review", required=True)
-+    ap.add_argument("--cache", required=True)
++    ap.add_argument("--holdout-review", default=r"C:\Users\Ay\pocket-casts-ad-corpus\holdout_review.json")
++    ap.add_argument("--cache", default=r"C:\Users\Ay\.t3\scratch\sponsorsieve_teacher_cache.pt")
 +    ap.add_argument("--layers", type=int, choices=[6, 7, 8, 10], required=True)
 +    ap.add_argument("--emb-rank", type=int, default=0)
 +    ap.add_argument("--out-dir", required=True)
@@ -28005,3 +28787,6 @@ index 94529cf1d152e37b9e0ec4246d9f30ccab51746a..0e127f4ff717a0d2280a364fe11aeca8
      }
  }
  
+-- 
+2.56.1.windows.1
+

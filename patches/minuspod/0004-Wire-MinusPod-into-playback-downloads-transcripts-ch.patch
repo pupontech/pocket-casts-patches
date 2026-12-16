@@ -1,0 +1,538 @@
+From 1d67ee79dff1f950d20b0e559e70e2d893630f1c Mon Sep 17 00:00:00 2001
+From: pupontech <50319932+pupontech@users.noreply.github.com>
+Date: Wed, 16 Dec 2026 19:49:19 +0200
+Subject: [PATCH] Wire MinusPod into playback, downloads, transcripts,
+ chapters, and settings
+
+---
+ .../settings/PlaybackSettingsFragment.kt      | 14 +++++++
+ .../transcripts/TranscriptViewModel.kt        |  4 +-
+ .../download/DownloadEpisodeWorker.kt         | 28 ++++++++------
+ .../download/EpisodeDownloader.kt             | 24 +++++++++---
+ .../download/FixDownloadsWorker.kt            | 38 ++++++++++++-------
+ .../repositories/file/FileStorage.kt          |  8 +++-
+ .../repositories/playback/PlaybackManager.kt  | 30 ++++++++++++++-
+ .../podcast/ChapterManagerImpl.kt             |  9 ++++-
+ .../transcript/TranscriptManager.kt           |  4 +-
+ .../transcript/TranscriptManagerImpl.kt       | 10 ++++-
+ 10 files changed, 127 insertions(+), 42 deletions(-)
+
+diff --git a/modules/features/settings/src/main/java/au/com/shiftyjelly/pocketcasts/settings/PlaybackSettingsFragment.kt b/modules/features/settings/src/main/java/au/com/shiftyjelly/pocketcasts/settings/PlaybackSettingsFragment.kt
+index 6d2b1bda42dfbb3ddde793ef1202b60b2af0a0c6..eb3ec29e643d9f754d17dfcbacdd8eefaf105f03 100644
+--- a/modules/features/settings/src/main/java/au/com/shiftyjelly/pocketcasts/settings/PlaybackSettingsFragment.kt
++++ b/modules/features/settings/src/main/java/au/com/shiftyjelly/pocketcasts/settings/PlaybackSettingsFragment.kt
+@@ -47,6 +47,8 @@ import au.com.shiftyjelly.pocketcasts.models.to.PodcastGrouping
+ import au.com.shiftyjelly.pocketcasts.preferences.Settings
+ import au.com.shiftyjelly.pocketcasts.repositories.podcast.GeneratedChaptersAvailability
+ import au.com.shiftyjelly.pocketcasts.repositories.podcast.PodcastManager
++import au.com.shiftyjelly.pocketcasts.repositories.minuspod.MinusPodAudioResolver
++import au.com.shiftyjelly.pocketcasts.repositories.minuspod.MinusPodPreferences
+ import au.com.shiftyjelly.pocketcasts.settings.notification.MediaActionsFragment
+ import au.com.shiftyjelly.pocketcasts.ui.helper.FragmentHostListener
+ import au.com.shiftyjelly.pocketcasts.utils.extensions.pxToDp
+@@ -99,6 +101,10 @@ class PlaybackSettingsFragment : BaseFragment() {
+ 
+     @Inject lateinit var eventHorizon: EventHorizon
+ 
++    @Inject lateinit var minusPodPreferences: MinusPodPreferences
++
++    @Inject lateinit var minusPodAudioResolver: MinusPodAudioResolver
++
+     @Inject lateinit var generatedChaptersAvailability: GeneratedChaptersAvailability
+ 
+     @Inject @ApplicationScope
+@@ -347,6 +353,13 @@ class PlaybackSettingsFragment : BaseFragment() {
+                             )
+                         }
+ 
++                        SettingsItems.SETTINGS_MINUSPOD -> {
++                            MinusPodSettingsSection(
++                                minusPodPreferences = minusPodPreferences,
++                                minusPodAudioResolver = minusPodAudioResolver,
++                            )
++                        }
++
+                         SettingsItems.SETTINGS_PLAY_UP_NEXT_EPISODE -> {
+                             PlayUpNextOnTap(
+                                 saved = settings.tapOnUpNextShouldPlay.flow.collectAsState().value,
+@@ -790,6 +803,7 @@ private enum class SettingsItems {
+     SETTINGS_ADJUST_REMAINING_TIME,
+     SETTINGS_GENERAL_AUTOPLAY,
+     SETTINGS_AUDIO_ONLY,
++    SETTINGS_MINUSPOD,
+     SETTINGS_HEADER_CHAPTERS,
+     SETTINGS_GENERATED_CHAPTERS,
+     SETTINGS_HEADER_SLEEP_TIMER,
+diff --git a/modules/features/transcripts/src/main/kotlin/au/com/shiftyjelly/pocketcasts/transcripts/TranscriptViewModel.kt b/modules/features/transcripts/src/main/kotlin/au/com/shiftyjelly/pocketcasts/transcripts/TranscriptViewModel.kt
+index 86ffd5b9ed7bfbbc8ce97dde1afa99c3fdb708d1..2d294c43f5e2c6f11e4b6ab4236acd66ea055faa 100644
+--- a/modules/features/transcripts/src/main/kotlin/au/com/shiftyjelly/pocketcasts/transcripts/TranscriptViewModel.kt
++++ b/modules/features/transcripts/src/main/kotlin/au/com/shiftyjelly/pocketcasts/transcripts/TranscriptViewModel.kt
+@@ -162,7 +162,7 @@ class TranscriptViewModel @AssistedInject constructor(
+             }
+             _uiState.update { state -> state.copy(transcriptState = transcriptState) }
+ 
+-            if (transcriptState is TranscriptState.Loaded && transcriptState.transcript is Transcript.Text) {
++            if (transcriptState is TranscriptState.Loaded && transcriptState.transcript is Transcript.Text && transcriptState.transcript.isGenerated) {
+                 observeSyncedState()
+                 // Playback can start after the transcript is shown, for example from the episode details toolbar.
+                 observePlaybackForSyncing(episodeUuid)
+@@ -611,7 +611,7 @@ data class UiState(
+ 
+     val transcriptEpisodeUuid get() = (transcriptState as? TranscriptState.Loaded)?.transcript?.episodeUuid
+ 
+-    val isSyncedActive get() = syncedState is FingerprintTimingManager.State.Active &&
++    val isSyncedActive get() = isGeneratedTextTranscript && syncedState is FingerprintTimingManager.State.Active &&
+         transcriptEpisodeUuid != null &&
+         transcriptEpisodeUuid == playingEpisodeUuid
+ 
+diff --git a/modules/services/repositories/src/main/java/au/com/shiftyjelly/pocketcasts/repositories/download/DownloadEpisodeWorker.kt b/modules/services/repositories/src/main/java/au/com/shiftyjelly/pocketcasts/repositories/download/DownloadEpisodeWorker.kt
+index 8ba65fafbf1a9f62da06290fa62f64242fed817d..f01a4d0f6b8abf59777765e9fe646abbab0d1dfc 100644
+--- a/modules/services/repositories/src/main/java/au/com/shiftyjelly/pocketcasts/repositories/download/DownloadEpisodeWorker.kt
++++ b/modules/services/repositories/src/main/java/au/com/shiftyjelly/pocketcasts/repositories/download/DownloadEpisodeWorker.kt
+@@ -26,6 +26,7 @@ import au.com.shiftyjelly.pocketcasts.repositories.download.DownloadEpisodeWorke
+ import au.com.shiftyjelly.pocketcasts.repositories.download.DownloadNotificationObserver.NotificationJob
+ import au.com.shiftyjelly.pocketcasts.repositories.file.FileStorage
+ import au.com.shiftyjelly.pocketcasts.repositories.file.StorageException
++import au.com.shiftyjelly.pocketcasts.repositories.minuspod.MinusPodEpisodeDownload
+ import au.com.shiftyjelly.pocketcasts.repositories.podcast.EpisodeManager
+ import au.com.shiftyjelly.pocketcasts.repositories.podcast.UserEpisodeManager
+ import au.com.shiftyjelly.pocketcasts.servers.di.Downloads
+@@ -38,6 +39,7 @@ import dagger.assisted.Assisted
+ import dagger.assisted.AssistedInject
+ import java.io.File
+ import java.io.IOException
++import java.io.InterruptedIOException
+ import java.net.SocketException
+ import java.net.SocketTimeoutException
+ import java.net.UnknownHostException
+@@ -91,6 +93,7 @@ class DownloadEpisodeWorker @AssistedInject constructor(
+     private val progressCache: DownloadProgressCache,
+     private val notificationObserver: DownloadNotificationObserver,
+     private val episodeDurationFixer: EpisodeDurationFixer,
++    private val minusPodEpisodeDownload: MinusPodEpisodeDownload,
+ ) : Worker(context, params) {
+     private val args = inputData.toArgs()
+ 
+@@ -105,6 +108,7 @@ class DownloadEpisodeWorker @AssistedInject constructor(
+         waitForWifi = args.waitForWifi,
+         onCall = { call ->
+             downloadCall = call
++            if (isStopped) call.cancel()
+         },
+         onResponse = { response ->
+             downloadError.httpStatusCode = response.code
+@@ -121,7 +125,8 @@ class DownloadEpisodeWorker @AssistedInject constructor(
+     )
+ 
+     private var notificationJob: NotificationJob? = null
+-    private var downloadCall: Call? = null
++
++    @Volatile private var downloadCall: Call? = null
+ 
+     override fun doWork(): Result {
+         if (!isStopped) {
+@@ -133,20 +138,21 @@ class DownloadEpisodeWorker @AssistedInject constructor(
+                 // Block the work until the state is dispatched to keep it consistent
+                 dispatchProgressData(isWorkExecuting = true).get()
+ 
+-                var episode = getEpisodeOrThrow()
++                val episode = getEpisodeOrThrow()
+                 prepareForegroundNotification(episode)
++                minusPodEpisodeDownload.downloadIfAvailable(episode, downloader, { isStopped }, { it.isOutOfStorage() })?.let {
++                    return@measureTimedValue it
++                }
+ 
+-                episode = refreshDownloadUrlOrThrow(episode)
+-                resolvedEpisode = episode
+-                val downloadFile = getDownloadFileOrThrow(episode)
+-                val tempFile = fileStorage.getOrCreatePodcastEpisodeTempFile(episode)
++                if (isStopped) throw InterruptedIOException("Download stopped")
+ 
+-                val downloadResult = downloader.download(
+-                    episode = episode,
+-                    downloadFile = downloadFile,
+-                    tempFile = tempFile,
++                val publisherEpisode = refreshDownloadUrlOrThrow(episode)
++                resolvedEpisode = publisherEpisode
++                downloader.download(
++                    episode = publisherEpisode,
++                    downloadFile = getDownloadFileOrThrow(publisherEpisode),
++                    tempFile = fileStorage.getOrCreatePodcastEpisodeTempFile(publisherEpisode),
+                 )
+-                downloadResult
+             } catch (e: Throwable) {
+                 DownloadResult.ExceptionFailure(e)
+             }
+diff --git a/modules/services/repositories/src/main/java/au/com/shiftyjelly/pocketcasts/repositories/download/EpisodeDownloader.kt b/modules/services/repositories/src/main/java/au/com/shiftyjelly/pocketcasts/repositories/download/EpisodeDownloader.kt
+index 62ce606c92185ad5158f4800c043dcd59047a0f1..47106e7c3d0aa67e809988240d5d26baafc12602 100644
+--- a/modules/services/repositories/src/main/java/au/com/shiftyjelly/pocketcasts/repositories/download/EpisodeDownloader.kt
++++ b/modules/services/repositories/src/main/java/au/com/shiftyjelly/pocketcasts/repositories/download/EpisodeDownloader.kt
+@@ -54,9 +54,15 @@ internal class EpisodeDownloader(
+     private val onComplete: (DownloadProgress?, fileSize: Long) -> Unit = { _, _ -> },
+ ) {
+     @WorkerThread
+-    fun download(episode: BaseEpisode, downloadFile: File, tempFile: File): Result {
++    fun download(
++        episode: BaseEpisode,
++        downloadFile: File,
++        tempFile: File,
++        httpClient: Lazy<Call.Factory> = this.httpClient,
++        requireAudio: Boolean = false,
++    ): Result {
+         val result = try {
+-            downloadOrThrow(episode, downloadFile, tempFile)
++            downloadOrThrow(episode, downloadFile, tempFile, httpClient, requireAudio)
+         } catch (error: Throwable) {
+             Result.ExceptionFailure(error)
+         }
+@@ -73,7 +79,13 @@ internal class EpisodeDownloader(
+         return result
+     }
+ 
+-    private fun downloadOrThrow(episode: BaseEpisode, downloadFile: File, tempFile: File): Result {
++    private fun downloadOrThrow(
++        episode: BaseEpisode,
++        downloadFile: File,
++        tempFile: File,
++        httpClient: Lazy<Call.Factory>,
++        requireAudio: Boolean,
++    ): Result {
+         val downloadUrl = episode.downloadUrl?.toHttpUrlOrNull()
+         if (downloadUrl == null) {
+             return Result.InvalidDownloadUrl(episode.downloadUrl)
+@@ -95,12 +107,12 @@ internal class EpisodeDownloader(
+             }
+ 
+             val contentType = response.header("Content-Type")
+-            if (contentType.isInvalidContentType()) {
+-                return Result.InvalidContentType(contentType)
++            if (contentType.isInvalidContentType() || (requireAudio && contentType?.startsWith("audio/", ignoreCase = true) != true)) {
++                return Result.InvalidContentType(contentType.orEmpty())
+             }
+ 
+             response.downloadProgressSource(episode).readTo(tempFile)
+-            val bytesDownloaded = progressCache.progressFlow(episode.uuid).value?.downloadedByteCount ?: 0
++            val bytesDownloaded = tempFile.length()
+             val isValidFileSize = when (episode) {
+                 is PodcastEpisode -> bytesDownloaded >= minContentLength
+                 is UserEpisode -> true
+diff --git a/modules/services/repositories/src/main/java/au/com/shiftyjelly/pocketcasts/repositories/download/FixDownloadsWorker.kt b/modules/services/repositories/src/main/java/au/com/shiftyjelly/pocketcasts/repositories/download/FixDownloadsWorker.kt
+index f756efe2858b77feb729c2de78991e90330618d1..dbc741f0dd49a2d26970f0c4f86f5a850a35606d 100644
+--- a/modules/services/repositories/src/main/java/au/com/shiftyjelly/pocketcasts/repositories/download/FixDownloadsWorker.kt
++++ b/modules/services/repositories/src/main/java/au/com/shiftyjelly/pocketcasts/repositories/download/FixDownloadsWorker.kt
+@@ -16,6 +16,7 @@ import androidx.work.WorkerParameters
+ import au.com.shiftyjelly.pocketcasts.models.entity.PodcastEpisode
+ import au.com.shiftyjelly.pocketcasts.preferences.Settings
+ import au.com.shiftyjelly.pocketcasts.repositories.file.FileStorage
++import au.com.shiftyjelly.pocketcasts.repositories.minuspod.minusPodEpisodeUuid
+ import au.com.shiftyjelly.pocketcasts.repositories.notification.NotificationHelper
+ import au.com.shiftyjelly.pocketcasts.repositories.podcast.EpisodeManager
+ import com.automattic.eventhorizon.EventHorizon
+@@ -23,6 +24,7 @@ import com.automattic.eventhorizon.SettingsStorageFixDownloadedFilesEndEvent
+ import com.automattic.eventhorizon.SettingsStorageFixDownloadedFilesStartEvent
+ import dagger.assisted.Assisted
+ import dagger.assisted.AssistedInject
++import java.io.File
+ import kotlinx.coroutines.flow.fold
+ import kotlinx.coroutines.flow.onEach
+ import au.com.shiftyjelly.pocketcasts.images.R as IR
+@@ -53,22 +55,30 @@ class FixDownloadsWorker @AssistedInject constructor(
+         return Result.success()
+     }
+ 
+-    private suspend fun fixDownloads(episodeCount: Int) = episodeManager
+-        .getAllPodcastEpisodes(pageLimit = 10_000)
+-        .onEach { (_, index) -> updateProgressNotification(progress = index + 1, total = episodeCount) }
+-        .fold(0) { fixedCount, (episode, _) ->
+-            val path = findExpectedDownloadPath(episode)
+-            if (path != null && path != episode.downloadedFilePath) {
+-                episodeManager.updateDownloadFilePathBlocking(episode, path, markAsDownloaded = true)
+-                fixedCount + 1
+-            } else {
+-                fixedCount
++    private suspend fun fixDownloads(episodeCount: Int): Int {
++        val minusPodFiles = fileStorage.getOrCreateEpisodesDir()?.listFiles().orEmpty()
++            .filter(File::isFile)
++            .mapNotNull { file -> file.minusPodEpisodeUuid()?.let { uuid -> uuid to file } }
++            .toMap()
++        return episodeManager
++            .getAllPodcastEpisodes(pageLimit = 10_000)
++            .onEach { (_, index) -> updateProgressNotification(progress = index + 1, total = episodeCount) }
++            .fold(0) { fixedCount, (episode, _) ->
++                val path = findExpectedDownloadPath(episode, minusPodFiles[episode.uuid])
++                if (path != null && path != episode.downloadedFilePath) {
++                    episodeManager.updateDownloadFilePathBlocking(episode, path, markAsDownloaded = true)
++                    fixedCount + 1
++                } else {
++                    fixedCount
++                }
+             }
+-        }
++    }
+ 
+-    private fun findExpectedDownloadPath(episode: PodcastEpisode) = fileStorage.getOrCreatePodcastEpisodeFile(episode)
+-        ?.takeIf { file -> file.exists() && file.isFile }
+-        ?.absolutePath
++    private fun findExpectedDownloadPath(episode: PodcastEpisode, minusPodFile: File?): String? {
++        val current = episode.downloadedFilePath?.let(::File)
++        return current?.takeIf(File::isFile)?.absolutePath ?: minusPodFile?.absolutePath
++            ?: fileStorage.getOrCreatePodcastEpisodeFile(episode)?.takeIf(File::isFile)?.absolutePath
++    }
+ 
+     private suspend fun initializeForegroundInfo(totalEpisodeCount: Int) {
+         val notificationId = Settings.NotificationId.FIX_DOWNLOADS.value
+diff --git a/modules/services/repositories/src/main/java/au/com/shiftyjelly/pocketcasts/repositories/file/FileStorage.kt b/modules/services/repositories/src/main/java/au/com/shiftyjelly/pocketcasts/repositories/file/FileStorage.kt
+index 439fb5c21bb1381a35786e69987fe0037e5c9b3f..b4e32fa3117044ebc61793fbe0daafa75ef13432 100644
+--- a/modules/services/repositories/src/main/java/au/com/shiftyjelly/pocketcasts/repositories/file/FileStorage.kt
++++ b/modules/services/repositories/src/main/java/au/com/shiftyjelly/pocketcasts/repositories/file/FileStorage.kt
+@@ -6,6 +6,7 @@ import au.com.shiftyjelly.pocketcasts.models.entity.PodcastEpisode
+ import au.com.shiftyjelly.pocketcasts.models.entity.UserEpisode
+ import au.com.shiftyjelly.pocketcasts.models.type.EpisodeDownloadStatus
+ import au.com.shiftyjelly.pocketcasts.preferences.Settings
++import au.com.shiftyjelly.pocketcasts.repositories.minuspod.minusPodEpisodeUuid
+ import au.com.shiftyjelly.pocketcasts.repositories.podcast.EpisodeManager
+ import au.com.shiftyjelly.pocketcasts.utils.FileUtil
+ import au.com.shiftyjelly.pocketcasts.utils.log.LogBuffer
+@@ -199,7 +200,9 @@ open class FileStorage @Inject constructor(
+         }
+     }
+ 
+-    private fun Array<out File>.matchWithFileNames() = map { file -> file to FileUtil.getFileNameWithoutExtension(file) }
++    private fun Array<out File>.matchWithFileNames() = map { file ->
++        file to (file.minusPodEpisodeUuid() ?: FileUtil.getFileNameWithoutExtension(file))
++    }
+ 
+     private fun List<Pair<File, String>>.filterInvalidFileNames() = filter { (_, fileName) -> fileName.length >= UUID_LENGTH }
+ 
+@@ -279,7 +282,8 @@ open class FileStorage @Inject constructor(
+     }
+ 
+     private fun Sequence<Pair<File, Int>>.toFileNameUuids() = mapNotNull { (file, dotPosition) ->
+-        file.name.substring(0, dotPosition).takeIf { it.length != UUID_LENGTH }?.let { uuid -> file to uuid }
++        val uuid = file.minusPodEpisodeUuid() ?: file.name.substring(0, dotPosition).takeIf { it.length != UUID_LENGTH }
++        uuid?.let { file to it }
+     }
+ 
+     private fun Flow<Pair<File, String>>.toMatchingEpisodes(episodeManager: EpisodeManager) = mapNotNull { (file, uuid) ->
+diff --git a/modules/services/repositories/src/main/java/au/com/shiftyjelly/pocketcasts/repositories/playback/PlaybackManager.kt b/modules/services/repositories/src/main/java/au/com/shiftyjelly/pocketcasts/repositories/playback/PlaybackManager.kt
+index 1462a3452f9efceb1ce0824e10f7b2dec93a5167..5377385a4f6c45dc592a90dbb83bf10e53f3cceb 100644
+--- a/modules/services/repositories/src/main/java/au/com/shiftyjelly/pocketcasts/repositories/playback/PlaybackManager.kt
++++ b/modules/services/repositories/src/main/java/au/com/shiftyjelly/pocketcasts/repositories/playback/PlaybackManager.kt
+@@ -49,6 +49,7 @@ import au.com.shiftyjelly.pocketcasts.repositories.di.NotificationPermissionChec
+ import au.com.shiftyjelly.pocketcasts.repositories.download.DownloadQueue
+ import au.com.shiftyjelly.pocketcasts.repositories.fingerprint.GeneratedChapterSeeker
+ import au.com.shiftyjelly.pocketcasts.repositories.history.upnext.UpNextHistoryManager
++import au.com.shiftyjelly.pocketcasts.repositories.minuspod.MinusPodPlaybackController
+ import au.com.shiftyjelly.pocketcasts.repositories.notification.NotificationHelper
+ import au.com.shiftyjelly.pocketcasts.repositories.notification.NotificationManager
+ import au.com.shiftyjelly.pocketcasts.repositories.notification.NotificationOpenReceiverActivity
+@@ -179,6 +180,7 @@ open class PlaybackManager @Inject constructor(
+     private val browseTreeProvider: BrowseTreeProvider,
+     private val alternateEnclosureManager: AlternateEnclosureManager,
+     private val generatedChapterSeeker: Lazy<GeneratedChapterSeeker>,
++    private val minusPodController: MinusPodPlaybackController,
+     private val playbackServiceErrorReporter: PlaybackServiceErrorReporter,
+ ) : FocusManager.FocusChangeListener,
+     AudioNoisyManager.AudioBecomingNoisyListener,
+@@ -193,6 +195,14 @@ open class PlaybackManager @Inject constructor(
+         private const val HLS_ENGINE_EXOPLAYER = "exoplayer"
+     }
+ 
++    init {
++        minusPodController.bind(
++            object : MinusPodPlaybackController.Host {
++                override fun currentPlayer(): Player? = player
++            },
++        )
++    }
++
+     private var notificationPermissionChecker: NotificationPermissionChecker? = null
+ 
+     override val coroutineContext: CoroutineContext
+@@ -452,9 +462,13 @@ open class PlaybackManager @Inject constructor(
+         return playbackStateRelay.blockingFirst().isPlaying
+     }
+ 
+-    private suspend fun applyStreamOverride(episode: BaseEpisode) {
++    private suspend fun applyStreamOverride(episode: BaseEpisode, allowMinusPod: Boolean) {
+         episode.overrideStreamUrl = null
+         episode.overrideStreamContentType = null
++        if (allowMinusPod && minusPodController.applyStreamOverride(episode, castManager.isConnected())) {
++            _streamHlsAvailable.value = false
++            return
++        }
+         // Stream the first HLS alternate enclosure when streaming is on, or when the episode is HLS-only.
+         val hlsUrl = alternateEnclosureManager.findForEpisode(episode.uuid).firstHlsStreamUrl()
+         _streamHlsAvailable.value = hlsUrl != null
+@@ -1537,6 +1551,11 @@ open class PlaybackManager @Inject constructor(
+         mediaSessionManager.isSwitchingPlayer = false
+         settings.recordErrorSession()
+         val episode = getCurrentEpisode()
++        if (minusPodController.takeStreamFallback(episode, event.error?.errorCode)) {
++            forcePlayerSwitch = true
++            loadCurrentEpisode(play = isPlaying(), forceStream = true, sourceView = lastPlaybackSource ?: SourceView.UNKNOWN, allowMinusPod = false)
++            return
++        }
+ 
+         try {
+             val output = StringBuilder("Playback error: ")
+@@ -1967,6 +1986,7 @@ open class PlaybackManager @Inject constructor(
+             }
+         }
+ 
++        if (minusPodController.onDurationAvailable(episode, durationMs.toLong())) return
+         val playerDurationSecs = durationMs.toDouble() / 1000.0
+         episodeManager.updateDurationBlocking(episode, playerDurationSecs, true)
+     }
+@@ -1985,6 +2005,9 @@ open class PlaybackManager @Inject constructor(
+ 
+     private fun onMetadataAvailable(episodeMetadata: EpisodeFileMetadata) {
+         playbackStateRelay.blockingFirst().let { playbackState ->
++            val episode = getCurrentEpisode() ?: return@let
++            if (episode.uuid != playbackState.episodeUuid) return@let
++            if (minusPodController.onMetadataAvailable(episode, episodeMetadata)) return@let
+             launch {
+                 val dbChapters = episodeMetadata.chapters.map { chapter ->
+                     DbChapter(
+@@ -2026,6 +2049,7 @@ open class PlaybackManager @Inject constructor(
+ 
+     private fun onEpisodeChanged(episodeUuid: String) {
+         observeChaptersJob?.cancel()
++        minusPodController.onEpisodeChanged(episodeUuid)
+         observeChaptersJob = chapterManager.observerChaptersForEpisode(episodeUuid)
+             .onEach { onChaptersAvailable(it) }
+             .launchIn(this)
+@@ -2186,6 +2210,7 @@ open class PlaybackManager @Inject constructor(
+         showedStreamWarning: Boolean = false,
+         forceStream: Boolean = false,
+         sourceView: SourceView = SourceView.UNKNOWN,
++        allowMinusPod: Boolean = true,
+     ) {
+         // make sure we have the most recent copy from the database
+         val episode = when (val currentUpNextEpisode = upNextQueue.currentEpisode) {
+@@ -2251,7 +2276,7 @@ open class PlaybackManager @Inject constructor(
+         }
+ 
+         // Resolve the HLS alternate enclosure so streamUrl reflects the stream that will play.
+-        applyStreamOverride(episode)
++        applyStreamOverride(episode, allowMinusPod)
+ 
+         if (videoStreamPreferred && episode.uuid != videoStreamPreferredEpisodeUuid) {
+             videoStreamPreferred = false
+@@ -2411,6 +2436,7 @@ open class PlaybackManager @Inject constructor(
+         player?.setPodcast(podcast)
+         player?.setEpisode(episode, videoStreamPreferred)
+ 
++        minusPodController.prepare(episode, castConnected)
+         val playbackEffects = if (podcast != null && podcast.overrideGlobalEffects) {
+             podcast.playbackEffects
+         } else {
+diff --git a/modules/services/repositories/src/main/java/au/com/shiftyjelly/pocketcasts/repositories/podcast/ChapterManagerImpl.kt b/modules/services/repositories/src/main/java/au/com/shiftyjelly/pocketcasts/repositories/podcast/ChapterManagerImpl.kt
+index 1c6cae74e2018625086a748c383ec35b0418e2de..593dd3946cf940bb4821f65baebf6e2bb3f06139 100644
+--- a/modules/services/repositories/src/main/java/au/com/shiftyjelly/pocketcasts/repositories/podcast/ChapterManagerImpl.kt
++++ b/modules/services/repositories/src/main/java/au/com/shiftyjelly/pocketcasts/repositories/podcast/ChapterManagerImpl.kt
+@@ -7,6 +7,7 @@ import au.com.shiftyjelly.pocketcasts.models.to.ChapterOrigin
+ import au.com.shiftyjelly.pocketcasts.models.to.Chapters
+ import au.com.shiftyjelly.pocketcasts.models.to.DbChapter
+ import au.com.shiftyjelly.pocketcasts.repositories.fingerprint.FingerprintTimingManager
++import au.com.shiftyjelly.pocketcasts.repositories.minuspod.MinusPodChapterProvider
+ import au.com.shiftyjelly.pocketcasts.utils.AppPlatform
+ import au.com.shiftyjelly.pocketcasts.utils.log.LogBuffer
+ import dagger.Lazy
+@@ -29,6 +30,7 @@ class ChapterManagerImpl @Inject constructor(
+     private val fingerprintTimingManager: Lazy<FingerprintTimingManager>,
+     private val appPlatform: AppPlatform,
+     private val generatedChaptersAvailability: GeneratedChaptersAvailability,
++    private val minusPodChapters: MinusPodChapterProvider,
+ ) : ChapterManager {
+     private var unalignedLogEpisodeUuid: String? = null
+ 
+@@ -40,7 +42,9 @@ class ChapterManagerImpl @Inject constructor(
+     }
+ 
+     override suspend fun selectChapter(episodeUuid: String, chapterIndex: Int, select: Boolean) {
+-        chapterDao.selectChapter(episodeUuid, chapterIndex, select)
++        if (!minusPodChapters.selectChapter(episodeUuid, chapterIndex, select)) {
++            chapterDao.selectChapter(episodeUuid, chapterIndex, select)
++        }
+     }
+ 
+     override suspend fun hasChapters(episodeUuid: String) = chapterDao.countForEpisode(episodeUuid) > 0
+@@ -74,9 +78,10 @@ class ChapterManagerImpl @Inject constructor(
+         val mappingTicks = fingerprintTimingManager.get().mappingVersion
+             .sample(MAPPING_SAMPLE_MS)
+             .onStart { emit(-1L) }
+-        return combine(rawChapters, mappingTicks) { chapters, _ ->
++        val publisherChapters = combine(rawChapters, mappingTicks) { chapters, _ ->
+             alignGeneratedChapters(episodeUuid, chapters)
+         }.distinctUntilChanged()
++        return minusPodChapters.observeWithFallback(episodeUuid, publisherChapters)
+     }
+ 
+     /**
+diff --git a/modules/services/repositories/src/main/java/au/com/shiftyjelly/pocketcasts/repositories/transcript/TranscriptManager.kt b/modules/services/repositories/src/main/java/au/com/shiftyjelly/pocketcasts/repositories/transcript/TranscriptManager.kt
+index 798f72657510959b408036cbfbec2cd4787158c4..1916aadbefb13e2b344b1aea5347628b943a34da 100644
+--- a/modules/services/repositories/src/main/java/au/com/shiftyjelly/pocketcasts/repositories/transcript/TranscriptManager.kt
++++ b/modules/services/repositories/src/main/java/au/com/shiftyjelly/pocketcasts/repositories/transcript/TranscriptManager.kt
+@@ -4,12 +4,14 @@ import au.com.shiftyjelly.pocketcasts.models.to.Transcript
+ import kotlinx.coroutines.flow.Flow
+ 
+ interface TranscriptManager {
+-    fun observeIsTranscriptAvailable(episodeUuid: String): Flow<Boolean>
++    /** MinusPod is preferred for display; publisher-audio analysis must opt out of its cut timeline. */
++    fun observeIsTranscriptAvailable(episodeUuid: String, preferMinusPod: Boolean = true): Flow<Boolean>
+ 
+     fun observeIsGeneratedTranscriptAvailable(episodeUuid: String): Flow<Boolean>
+ 
+     suspend fun loadTranscript(
+         episodeUuid: String,
++        preferMinusPod: Boolean = true,
+     ): Transcript?
+ 
+     suspend fun loadGeneratedTranscript(
+diff --git a/modules/services/repositories/src/main/java/au/com/shiftyjelly/pocketcasts/repositories/transcript/TranscriptManagerImpl.kt b/modules/services/repositories/src/main/java/au/com/shiftyjelly/pocketcasts/repositories/transcript/TranscriptManagerImpl.kt
+index 45d7a4e79b17692878c65819c8957bd9d390cd35..39d31e790e4046e6f70dcaf418e8ecb06d327711 100644
+--- a/modules/services/repositories/src/main/java/au/com/shiftyjelly/pocketcasts/repositories/transcript/TranscriptManagerImpl.kt
++++ b/modules/services/repositories/src/main/java/au/com/shiftyjelly/pocketcasts/repositories/transcript/TranscriptManagerImpl.kt
+@@ -10,6 +10,8 @@ import au.com.shiftyjelly.pocketcasts.models.to.DbChapter
+ import au.com.shiftyjelly.pocketcasts.models.to.Transcript
+ import au.com.shiftyjelly.pocketcasts.models.to.TranscriptType
+ import au.com.shiftyjelly.pocketcasts.repositories.BuildConfig
++import au.com.shiftyjelly.pocketcasts.repositories.minuspod.MinusPodTranscriptProvider
++import au.com.shiftyjelly.pocketcasts.repositories.minuspod.observeAvailableWithFallback
+ import au.com.shiftyjelly.pocketcasts.repositories.podcast.ChapterManager
+ import au.com.shiftyjelly.pocketcasts.repositories.podcast.EpisodeManager
+ import au.com.shiftyjelly.pocketcasts.repositories.podcast.GeneratedChaptersAvailability
+@@ -64,6 +66,7 @@ class TranscriptManagerImpl @Inject constructor(
+     private val parsers: Map<TranscriptType, @JvmSuppressWildcards TranscriptParser>,
+     private val eventHorizon: EventHorizon,
+     @ApplicationContext private val context: Context,
++    private val minusPodTranscripts: MinusPodTranscriptProvider,
+ ) : TranscriptManager {
+     private val transcriptUrlBlacklist = ConcurrentHashMap<String, String>()
+     private val lruCache = LruCache<String, Transcript>(maxSize = 20)
+@@ -71,8 +74,9 @@ class TranscriptManagerImpl @Inject constructor(
+     private val metaAdapter = moshi.adapter(EpisodeMetaResponse::class.java)
+     private val generatedChaptersLoads = ConcurrentHashMap<String, Deferred<GeneratedChaptersResult>>()
+ 
+-    override fun observeIsTranscriptAvailable(episodeUuid: String): Flow<Boolean> {
+-        return transcriptDao.observeTranscripts(episodeUuid).map { it.isNotEmpty() }
++    override fun observeIsTranscriptAvailable(episodeUuid: String, preferMinusPod: Boolean): Flow<Boolean> {
++        val original = transcriptDao.observeTranscripts(episodeUuid).map { it.isNotEmpty() }
++        return if (preferMinusPod) minusPodTranscripts.observeAvailableWithFallback(episodeUuid, original) else original
+     }
+ 
+     override fun observeIsGeneratedTranscriptAvailable(episodeUuid: String): Flow<Boolean> {
+@@ -81,7 +85,9 @@ class TranscriptManagerImpl @Inject constructor(
+ 
+     override suspend fun loadTranscript(
+         episodeUuid: String,
++        preferMinusPod: Boolean,
+     ): Transcript? {
++        if (preferMinusPod) minusPodTranscripts.loadTranscript(episodeUuid)?.let { return it }
+         val transcript = lruCache[episodeUuid] ?: findAndCacheTranscript(episodeUuid)
+ 
+         val message = if (transcript != null) {
+-- 
+2.56.1.windows.1
+

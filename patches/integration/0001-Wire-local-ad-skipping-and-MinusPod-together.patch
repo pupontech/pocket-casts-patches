@@ -1,0 +1,464 @@
+From 23394c21138cb8e3d1be893ecc50f80162585e05 Mon Sep 17 00:00:00 2001
+From: pupontech <50319932+pupontech@users.noreply.github.com>
+Date: Wed, 16 Dec 2026 18:35:19 +0200
+Subject: [PATCH] Wire local ad-skipping and MinusPod together
+
+---
+ .../view/nowplaying/AdSkipStatusBanner.kt     |  4 ++
+ .../res/values/strings_fork_integration.xml   |  5 ++
+ .../repositories/adskipping/AdDetector.kt     |  1 +
+ .../adskipping/AdSkipPlaybackController.kt    | 30 +++++++++
+ .../adskipping/AdSkipScanWorker.kt            |  5 ++
+ .../adskipping/EpisodeTranscriptAdSource.kt   |  4 +-
+ .../minuspod/MinusPodLegacyPrefsMigration.kt  | 45 +++++++++++++
+ .../minuspod/MinusPodPreferences.kt           |  7 +-
+ .../repositories/playback/PlaybackManager.kt  |  1 +
+ .../AdSkipPlaybackControllerTest.kt           | 44 +++++++++++++
+ .../adskipping/AdSkipScanWorkerTest.kt        |  8 +++
+ .../EpisodeTranscriptAdSourceTest.kt          | 37 ++++++++++-
+ .../minuspod/MinusPodPreferencesTest.kt       | 65 +++++++++++++++++++
+ 13 files changed, 251 insertions(+), 5 deletions(-)
+ create mode 100644 modules/services/localization/src/main/res/values/strings_fork_integration.xml
+ create mode 100644 modules/services/repositories/src/main/java/au/com/shiftyjelly/pocketcasts/repositories/minuspod/MinusPodLegacyPrefsMigration.kt
+
+diff --git a/modules/features/player/src/main/java/au/com/shiftyjelly/pocketcasts/player/view/nowplaying/AdSkipStatusBanner.kt b/modules/features/player/src/main/java/au/com/shiftyjelly/pocketcasts/player/view/nowplaying/AdSkipStatusBanner.kt
+index a7a803b0c8b6450f75306ebf36349fc4f95f4141..5dff77b4b382a47f104893861b2162b041d23bc0 100644
+--- a/modules/features/player/src/main/java/au/com/shiftyjelly/pocketcasts/player/view/nowplaying/AdSkipStatusBanner.kt
++++ b/modules/features/player/src/main/java/au/com/shiftyjelly/pocketcasts/player/view/nowplaying/AdSkipStatusBanner.kt
+@@ -224,6 +224,8 @@ internal fun AdSkipStatusBanner(
+                 null
+             }
+             val baseText = when {
++                status.scanSource == AdSkipScanSource.MINUS_POD -> stringResource(LR.string.ad_skip_minuspod_active)
++
+                 status.adCount == 0 -> stringResource(LR.string.ad_skip_ready_none)
+ 
+                 status.adCount == 1 && nextAdStartMs != null && nextAdCountdownLabel != null -> stringResource(
+@@ -274,6 +276,8 @@ internal fun AdSkipStatusBanner(
+                 )
+ 
+                 AdSkipScanSource.STREAM -> stringResource(LR.string.ad_skip_source_stream)
++
++                AdSkipScanSource.MINUS_POD -> stringResource(LR.string.ad_skip_source_minuspod)
+             }
+             AdSkipStatusLabel(
+                 text = formatReadyBannerText(baseText, sourceLabel),
+diff --git a/modules/services/localization/src/main/res/values/strings_fork_integration.xml b/modules/services/localization/src/main/res/values/strings_fork_integration.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..9d10babcc0b12893731f778c628b08a3e797fa75
+--- /dev/null
++++ b/modules/services/localization/src/main/res/values/strings_fork_integration.xml
+@@ -0,0 +1,5 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <string name="ad_skip_source_minuspod">MinusPod</string>
++    <string name="ad_skip_minuspod_active">MinusPod active</string>
++</resources>
+diff --git a/modules/services/repositories/src/main/java/au/com/shiftyjelly/pocketcasts/repositories/adskipping/AdDetector.kt b/modules/services/repositories/src/main/java/au/com/shiftyjelly/pocketcasts/repositories/adskipping/AdDetector.kt
+index 90144a74ae4807f924fd36797eb48cb46aa9994a..0cd3a13a905803c3a3bf46e70f0ef07a0b883309 100644
+--- a/modules/services/repositories/src/main/java/au/com/shiftyjelly/pocketcasts/repositories/adskipping/AdDetector.kt
++++ b/modules/services/repositories/src/main/java/au/com/shiftyjelly/pocketcasts/repositories/adskipping/AdDetector.kt
+@@ -42,6 +42,7 @@ enum class AdSkipScanSource {
+     SPONSOR_SKIPPER,
+     SPONSOR_SIEVE,
+     STREAM,
++    MINUS_POD,
+ }
+ 
+ /** Live player-facing status for on-device ad skipping on the active episode. */
+diff --git a/modules/services/repositories/src/main/java/au/com/shiftyjelly/pocketcasts/repositories/adskipping/AdSkipPlaybackController.kt b/modules/services/repositories/src/main/java/au/com/shiftyjelly/pocketcasts/repositories/adskipping/AdSkipPlaybackController.kt
+index 6774355a24784826841df21d65631c04950d56e6..a0efb27b807c77df8376a428a3bd0f9a6fb11fce 100644
+--- a/modules/services/repositories/src/main/java/au/com/shiftyjelly/pocketcasts/repositories/adskipping/AdSkipPlaybackController.kt
++++ b/modules/services/repositories/src/main/java/au/com/shiftyjelly/pocketcasts/repositories/adskipping/AdSkipPlaybackController.kt
+@@ -61,6 +61,7 @@ class AdSkipPlaybackController @Inject constructor(
+         fun ensureChaptersObserved(episodeUuid: String)
+         fun reapplyChapters(chapters: Chapters)
+         suspend fun seekPastAd(positionMs: Int)
++        fun isMinusPodCutAudioActive(episode: BaseEpisode?): Boolean = false
+     }
+ 
+     @Volatile
+@@ -287,6 +288,10 @@ class AdSkipPlaybackController @Inject constructor(
+             clear()
+             return
+         }
++        if (currentHost.isMinusPodCutAudioActive(episode)) {
++            suppressForMinusPod(episode, currentPlayer)
++            return
++        }
+ 
+         val path = episode.downloadedFilePath
+         val localFile = if (episode.isDownloaded && !path.isNullOrBlank()) {
+@@ -707,6 +712,31 @@ class AdSkipPlaybackController @Inject constructor(
+         }
+     }
+ 
++    private fun suppressForMinusPod(episode: BaseEpisode, player: Player) {
++        val current = adSkipState.value
++        if (current?.episodeUuid == episode.uuid &&
++            current.phase is AdSkipPhase.Ready &&
++            current.scanSource == AdSkipScanSource.MINUS_POD
++        ) {
++            return
++        }
++        adSkipAnalysisJob?.cancel()
++        adSkipAnalysisJob = null
++        fingerprintObserverJob?.cancel()
++        fingerprintObserverJob = null
++        val generation = adSkipGeneration.incrementAndGet()
++        adSkipState.value = AdSkipState(
++            episodeUuid = episode.uuid,
++            filePath = null,
++            player = player,
++            fileLength = 0L,
++            fileLastModified = 0L,
++            generation = generation,
++            phase = AdSkipPhase.Ready,
++            scanSource = AdSkipScanSource.MINUS_POD,
++        )
++    }
++
+     fun skipSuggestedAd(interval: AdSkipInterval) {
+         val currentHost = host ?: return
+         currentHost.playbackScope.launch {
+diff --git a/modules/services/repositories/src/main/java/au/com/shiftyjelly/pocketcasts/repositories/adskipping/AdSkipScanWorker.kt b/modules/services/repositories/src/main/java/au/com/shiftyjelly/pocketcasts/repositories/adskipping/AdSkipScanWorker.kt
+index 3b0eebaa93535ef1c8d2c6fcc3b12076710e6a58..ab84e99c2411d289b94c9db6f815ec409e317bea 100644
+--- a/modules/services/repositories/src/main/java/au/com/shiftyjelly/pocketcasts/repositories/adskipping/AdSkipScanWorker.kt
++++ b/modules/services/repositories/src/main/java/au/com/shiftyjelly/pocketcasts/repositories/adskipping/AdSkipScanWorker.kt
+@@ -14,6 +14,7 @@ import androidx.work.WorkManager
+ import androidx.work.WorkerParameters
+ import au.com.shiftyjelly.pocketcasts.repositories.adskipping.audio.SponsorSkipperAudio
+ import au.com.shiftyjelly.pocketcasts.repositories.adskipping.sponsorsieve.SponsorSieveClassifier
++import au.com.shiftyjelly.pocketcasts.repositories.minuspod.isMinusPodDownload
+ import au.com.shiftyjelly.pocketcasts.repositories.podcast.EpisodeManager
+ import au.com.shiftyjelly.pocketcasts.repositories.podcast.PodcastManager
+ import au.com.shiftyjelly.pocketcasts.utils.featureflag.Feature
+@@ -47,6 +48,10 @@ class AdSkipScanWorker @AssistedInject constructor(
+         val podcastUuid = inputData.getString(PODCAST_UUID_KEY)
+         val filePath = inputData.getString(FILE_PATH_KEY) ?: return Result.success()
+         if (!FeatureFlag.isEnabled(Feature.LOCAL_DOWNLOAD_AD_SKIP)) return Result.success()
++        if (isMinusPodDownload(episodeUuid, filePath)) {
++            Timber.i("AdSkipScanWorker: skipping scan for %s (MinusPod cut download)", episodeUuid)
++            return Result.success()
++        }
+         if (!podcastUuid.isNullOrBlank() && adSkipPreferences.getPodcastMode(podcastUuid) == PodcastAdSkipMode.OFF) {
+             Timber.i("AdSkipScanWorker: skipping scan for %s (podcast override OFF)", episodeUuid)
+             return Result.success()
+diff --git a/modules/services/repositories/src/main/java/au/com/shiftyjelly/pocketcasts/repositories/adskipping/EpisodeTranscriptAdSource.kt b/modules/services/repositories/src/main/java/au/com/shiftyjelly/pocketcasts/repositories/adskipping/EpisodeTranscriptAdSource.kt
+index 1f78b9a121c9418eae84cb130677d0e4b6c5ed61..e6627acee644716c39b01a6a4f1a3923e5427d75 100644
+--- a/modules/services/repositories/src/main/java/au/com/shiftyjelly/pocketcasts/repositories/adskipping/EpisodeTranscriptAdSource.kt
++++ b/modules/services/repositories/src/main/java/au/com/shiftyjelly/pocketcasts/repositories/adskipping/EpisodeTranscriptAdSource.kt
+@@ -73,12 +73,12 @@ internal object EpisodeTranscriptAdSource {
+     ): Transcript.Text? {
+         return try {
+             val isAvailable = withTimeoutOrNull(availabilityTimeoutMs) {
+-                transcriptManager.observeIsTranscriptAvailable(episodeUuid).first { it }
++                transcriptManager.observeIsTranscriptAvailable(episodeUuid, preferMinusPod = false).first { it }
+             } == true
+             if (!isAvailable) return null
+ 
+             val primary = withTimeoutOrNull(loadTimeoutMs) {
+-                transcriptManager.loadTranscript(episodeUuid) as? Transcript.Text
++                transcriptManager.loadTranscript(episodeUuid, preferMinusPod = false) as? Transcript.Text
+             }
+             if (primary != null && hasAnyTimedEntry(primary.entries)) return primary
+ 
+diff --git a/modules/services/repositories/src/main/java/au/com/shiftyjelly/pocketcasts/repositories/minuspod/MinusPodLegacyPrefsMigration.kt b/modules/services/repositories/src/main/java/au/com/shiftyjelly/pocketcasts/repositories/minuspod/MinusPodLegacyPrefsMigration.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..b2d31d18bf645511e3de61b8e58fb4fe4f278cd3
+--- /dev/null
++++ b/modules/services/repositories/src/main/java/au/com/shiftyjelly/pocketcasts/repositories/minuspod/MinusPodLegacyPrefsMigration.kt
+@@ -0,0 +1,45 @@
++package au.com.shiftyjelly.pocketcasts.repositories.minuspod
++
++import android.content.SharedPreferences
++import androidx.core.content.edit
++
++/**
++ * One-time migration of MinusPod configuration that previously lived in the shared `"ad_skip_prefs"`
++ * file (coupled to local ad-skipping) into the standalone `"minuspod_prefs"` file.
++ *
++ * Runs at most once, guarded by [MIGRATED_KEY], and never overwrites values the user has already set
++ * in `"minuspod_prefs"`: if a base URL already exists, or no legacy MinusPod keys are present, the
++ * migration only records completion.
++ */
++internal object MinusPodLegacyPrefsMigration {
++    const val MIGRATED_KEY = "migrated_from_ad_skip_prefs"
++    const val LEGACY_PREFS_NAME = "ad_skip_prefs"
++
++    fun migrate(target: SharedPreferences, legacy: SharedPreferences) {
++        if (target.getBoolean(MIGRATED_KEY, false)) return
++        val legacyMinusPodKeys = legacy.all.keys.filter { it.startsWith(MINUSPOD_KEY_PREFIX) }
++        if (target.contains(KEY_MINUS_POD_BASE_URL) || legacyMinusPodKeys.isEmpty()) {
++            target.edit { putBoolean(MIGRATED_KEY, true) }
++            return
++        }
++        target.edit {
++            legacyMinusPodKeys.forEach { key ->
++                if (!target.contains(key)) {
++                    when (val value = legacy.all[key]) {
++                        is Boolean -> putBoolean(key, value)
++                        is String -> putString(key, value)
++                        is Set<*> -> putStringSet(key, value.filterIsInstance<String>().toSet())
++                        is Int -> putInt(key, value)
++                        is Long -> putLong(key, value)
++                        is Float -> putFloat(key, value)
++                        else -> Unit
++                    }
++                }
++            }
++            putBoolean(MIGRATED_KEY, true)
++        }
++    }
++
++    private const val MINUSPOD_KEY_PREFIX = "minuspod_"
++    private const val KEY_MINUS_POD_BASE_URL = "minuspod_base_url"
++}
+diff --git a/modules/services/repositories/src/main/java/au/com/shiftyjelly/pocketcasts/repositories/minuspod/MinusPodPreferences.kt b/modules/services/repositories/src/main/java/au/com/shiftyjelly/pocketcasts/repositories/minuspod/MinusPodPreferences.kt
+index a7f7ae9f9ae8dc504d93a2fc378de34b0436e8f5..ebf2a98e6e120a5b81424aa73e561b4c7ed0b550 100644
+--- a/modules/services/repositories/src/main/java/au/com/shiftyjelly/pocketcasts/repositories/minuspod/MinusPodPreferences.kt
++++ b/modules/services/repositories/src/main/java/au/com/shiftyjelly/pocketcasts/repositories/minuspod/MinusPodPreferences.kt
+@@ -78,7 +78,12 @@ class MinusPodPreferences(
+     @Inject
+     constructor(@ApplicationContext context: Context) : this(
+         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE),
+-    )
++    ) {
++        MinusPodLegacyPrefsMigration.migrate(
++            target = preferences,
++            legacy = context.getSharedPreferences(MinusPodLegacyPrefsMigration.LEGACY_PREFS_NAME, Context.MODE_PRIVATE),
++        )
++    }
+ 
+     private val _changes = MutableStateFlow(0L)
+ 
+diff --git a/modules/services/repositories/src/main/java/au/com/shiftyjelly/pocketcasts/repositories/playback/PlaybackManager.kt b/modules/services/repositories/src/main/java/au/com/shiftyjelly/pocketcasts/repositories/playback/PlaybackManager.kt
+index bfb864330a4f9ba8b689b92e0549a6567aaa5fcc..49c7cebdd4ef297be96383d12e347794159627f2 100644
+--- a/modules/services/repositories/src/main/java/au/com/shiftyjelly/pocketcasts/repositories/playback/PlaybackManager.kt
++++ b/modules/services/repositories/src/main/java/au/com/shiftyjelly/pocketcasts/repositories/playback/PlaybackManager.kt
+@@ -302,6 +302,7 @@ open class PlaybackManager @Inject constructor(
+                     cancelPendingChapterSeek()
+                     seekToTimeMsInternal(positionMs, isAdSkipSeek = true)
+                 }
++                override fun isMinusPodCutAudioActive(episode: BaseEpisode?): Boolean = minusPodController.isCutAudioActive(episode)
+             },
+         )
+     }
+diff --git a/modules/services/repositories/src/test/java/au/com/shiftyjelly/pocketcasts/repositories/adskipping/AdSkipPlaybackControllerTest.kt b/modules/services/repositories/src/test/java/au/com/shiftyjelly/pocketcasts/repositories/adskipping/AdSkipPlaybackControllerTest.kt
+index 5996c0a1e25e246e14039c5c51b42f602fcd70cd..bae88d4b96ba04738f6592e5cbab5b8dbf5d33df 100644
+--- a/modules/services/repositories/src/test/java/au/com/shiftyjelly/pocketcasts/repositories/adskipping/AdSkipPlaybackControllerTest.kt
++++ b/modules/services/repositories/src/test/java/au/com/shiftyjelly/pocketcasts/repositories/adskipping/AdSkipPlaybackControllerTest.kt
+@@ -475,6 +475,50 @@ class AdSkipPlaybackControllerTest {
+         verify(fixture.host).ensureChaptersObserved("episode")
+     }
+ 
++    @Test
++    fun `MinusPod cut audio suppresses analysis and reports MINUS_POD source`() = runTest {
++        val flags = mock<FeatureProvider>()
++        whenever(flags.hasFeature(Feature.LOCAL_DOWNLOAD_AD_SKIP)).thenReturn(true)
++        whenever(flags.isEnabled(Feature.LOCAL_DOWNLOAD_AD_SKIP)).thenReturn(true)
++        FeatureFlag.initialize(listOf(flags))
++
++        val context = mock<Context>()
++        val packages = mock<PackageManager>()
++        whenever(context.packageManager).thenReturn(packages)
++        whenever(context.packageName).thenReturn("test")
++        whenever(packages.getApplicationInfo("test", PackageManager.GET_META_DATA)).thenReturn(mock<ApplicationInfo>())
++        val episode = mock<PodcastEpisode>()
++        whenever(episode.uuid).thenReturn("ep-mp")
++        whenever(episode.podcastUuid).thenReturn("pod-mp")
++        whenever(episode.isAudio).thenReturn(true)
++        val player = mock<Player>()
++        val host = mock<AdSkipPlaybackController.Host>()
++        whenever(host.getCurrentEpisode()).thenReturn(episode)
++        whenever(host.currentPlayer()).thenReturn(player)
++        whenever(host.playbackScope).thenReturn(backgroundScope)
++        whenever(host.isPlaying()).thenReturn(true)
++        whenever(host.isCastConnected()).thenReturn(false)
++        whenever(host.currentPlaybackState()).thenReturn(PlaybackState(durationMs = 300_000, positionMs = 0))
++        whenever(host.isMinusPodCutAudioActive(episode)).thenReturn(true)
++        val analysis = mock<AdSkipAnalysis>()
++        whenever(analysis.modelState).thenReturn(MutableStateFlow(EnglishAdSpeechModel.State.Installed))
++        whenever(analysis.fingerprintMappingVersion).thenReturn(MutableStateFlow(0L))
++        val prefs = mock<AdSkipPreferences>()
++        whenever(prefs.changes).thenReturn(MutableStateFlow(0L))
++        whenever(prefs.getLlmConfig()).thenReturn(LlmConfig(false, LlmProvider.OPENAI, "", "", ""))
++        whenever(prefs.getAsrModelPreset()).thenReturn(AsrModelPreset.ZIPFORMER_SMALL)
++        whenever(prefs.getPodcastMode("pod-mp")).thenReturn(PodcastAdSkipMode.AUTO)
++
++        val controller = AdSkipPlaybackController(context, backgroundScope, analysis, prefs)
++        controller.bind(host)
++        controller.onEpisodeChanged("ep-mp")
++        controller.prepare(episode, false)
++        runCurrent()
++
++        assertEquals(AdSkipUiStatus.Ready(0, null, AdSkipScanSource.MINUS_POD), controller.adSkipStatus.value)
++        verify(analysis, never()).fastAnalysis(any(), any(), any(), anyOrNull(), any(), any(), any(), anyOrNull(), any())
++    }
++
+     private suspend fun fixture(
+         scope: CoroutineScope,
+         file: File? = null,
+diff --git a/modules/services/repositories/src/test/java/au/com/shiftyjelly/pocketcasts/repositories/adskipping/AdSkipScanWorkerTest.kt b/modules/services/repositories/src/test/java/au/com/shiftyjelly/pocketcasts/repositories/adskipping/AdSkipScanWorkerTest.kt
+index 6b0f117da5abcd346c25e99b2ad1e01669b45acd..794639bda4416ae2c901decc7e0a367ddadaf51e 100644
+--- a/modules/services/repositories/src/test/java/au/com/shiftyjelly/pocketcasts/repositories/adskipping/AdSkipScanWorkerTest.kt
++++ b/modules/services/repositories/src/test/java/au/com/shiftyjelly/pocketcasts/repositories/adskipping/AdSkipScanWorkerTest.kt
+@@ -92,6 +92,14 @@ class AdSkipScanWorkerTest {
+         verify(analysis, never()).backgroundScan(file, episodeContext)
+     }
+ 
++    @Test
++    fun `MinusPod cut downloads are skipped without running any analysis`() = runTest {
++        val file = temporaryFolder.newFile("episode.minuspod.mp3")
++
++        assertEquals(Result.success(), worker(file).doWork())
++        verifyNoInteractions(analysis, model)
++    }
++
+     private fun worker(file: File, attempt: Int = 0): AdSkipScanWorker {
+         val factory = object : WorkerFactory() {
+             override fun createWorker(
+diff --git a/modules/services/repositories/src/test/java/au/com/shiftyjelly/pocketcasts/repositories/adskipping/EpisodeTranscriptAdSourceTest.kt b/modules/services/repositories/src/test/java/au/com/shiftyjelly/pocketcasts/repositories/adskipping/EpisodeTranscriptAdSourceTest.kt
+index 5eb327ad3ee697ba130fe13b0356a3c39461fa3c..6b2554de60f721fe6302aa8385e9408938942a57 100644
+--- a/modules/services/repositories/src/test/java/au/com/shiftyjelly/pocketcasts/repositories/adskipping/EpisodeTranscriptAdSourceTest.kt
++++ b/modules/services/repositories/src/test/java/au/com/shiftyjelly/pocketcasts/repositories/adskipping/EpisodeTranscriptAdSourceTest.kt
+@@ -63,6 +63,25 @@ class EpisodeTranscriptAdSourceTest {
+         assertEquals(expected, result)
+     }
+ 
++    @Test
++    fun `loadTranscriptQuickly requests publisher transcripts with preferMinusPod disabled`() = runTest {
++        val expected = Transcript.Text(
++            entries = listOf(TranscriptEntry.Text("Publisher", startTimeMs = 0L, endTimeMs = 2_000L)),
++            type = TranscriptType.Vtt,
++            url = "https://example.com/publisher.vtt",
++            isGenerated = false,
++            episodeUuid = "ep-publisher",
++            podcastUuid = "pod-1",
++        )
++        val manager = FakeTranscriptManager(available = true, onLoadTranscript = { expected })
++
++        val result = EpisodeTranscriptAdSource.loadTranscriptQuickly(manager, "ep-publisher")
++
++        assertEquals(expected, result)
++        assertEquals(false, manager.lastObservePreferMinusPod)
++        assertEquals(false, manager.lastLoadPreferMinusPod)
++    }
++
+     @Test
+     fun `loadTranscriptQuickly falls back to generated transcript when primary is web`() = runTest {
+         val generated = Transcript.Text(
+@@ -218,11 +237,25 @@ class EpisodeTranscriptAdSourceTest {
+         private val onLoadTranscript: suspend () -> Transcript? = { null },
+         private val onLoadGenerated: suspend () -> Transcript.Text? = { null },
+     ) : TranscriptManager {
+-        override fun observeIsTranscriptAvailable(episodeUuid: String): Flow<Boolean> = flowOf(available)
++        var lastObservePreferMinusPod: Boolean? = null
++        var lastLoadPreferMinusPod: Boolean? = null
++
++        override fun observeIsTranscriptAvailable(episodeUuid: String, preferMinusPod: Boolean): Flow<Boolean> {
++            lastObservePreferMinusPod = preferMinusPod
++            return flowOf(available)
++        }
++
+         override fun observeIsGeneratedTranscriptAvailable(episodeUuid: String): Flow<Boolean> = flowOf(generatedAvailable)
+-        override suspend fun loadTranscript(episodeUuid: String): Transcript? = onLoadTranscript()
++
++        override suspend fun loadTranscript(episodeUuid: String, preferMinusPod: Boolean): Transcript? {
++            lastLoadPreferMinusPod = preferMinusPod
++            return onLoadTranscript()
++        }
++
+         override suspend fun loadGeneratedTranscript(episodeUuid: String): Transcript.Text? = onLoadGenerated()
++
+         override suspend fun loadGeneratedChapters(episodeUuid: String): GeneratedChaptersResult = GeneratedChaptersResult.Unavailable
++
+         override fun resetInvalidTranscripts(episodeUuid: String) = Unit
+     }
+ }
+diff --git a/modules/services/repositories/src/test/java/au/com/shiftyjelly/pocketcasts/repositories/minuspod/MinusPodPreferencesTest.kt b/modules/services/repositories/src/test/java/au/com/shiftyjelly/pocketcasts/repositories/minuspod/MinusPodPreferencesTest.kt
+index ad9d28056520a2a6df41fd992f282a68869c5ec7..a53f86a5aa8d449d18f76046678ae29c17c7a630 100644
+--- a/modules/services/repositories/src/test/java/au/com/shiftyjelly/pocketcasts/repositories/minuspod/MinusPodPreferencesTest.kt
++++ b/modules/services/repositories/src/test/java/au/com/shiftyjelly/pocketcasts/repositories/minuspod/MinusPodPreferencesTest.kt
+@@ -3,6 +3,7 @@ package au.com.shiftyjelly.pocketcasts.repositories.minuspod
+ import android.content.SharedPreferences
+ import org.junit.Assert.assertEquals
+ import org.junit.Assert.assertFalse
++import org.junit.Assert.assertNull
+ import org.junit.Assert.assertTrue
+ import org.junit.Test
+ 
+@@ -35,6 +36,70 @@ class MinusPodPreferencesTest {
+         assertTrue(preferences.skippedMinusPodChapters("one").isEmpty())
+     }
+ 
++    @Test
++    fun `legacy ad_skip_prefs MinusPod keys migrate once into minuspod_prefs`() {
++        val legacy = FakeSharedPreferences().apply {
++            edit()
++                .putBoolean("minuspod_enabled", true)
++                .putString("minuspod_base_url", "https://old.example.com")
++                .putString("minuspod_feed_key", "oldkey")
++                .putStringSet("minuspod_skipped_ep1", mutableSetOf("0", "1"))
++                .commit()
++        }
++        val target = FakeSharedPreferences()
++
++        MinusPodLegacyPrefsMigration.migrate(target, legacy)
++
++        assertTrue(target.getBoolean("minuspod_enabled", false))
++        assertEquals("https://old.example.com", target.getString("minuspod_base_url", null))
++        assertEquals("oldkey", target.getString("minuspod_feed_key", null))
++        assertEquals(setOf("0", "1"), target.getStringSet("minuspod_skipped_ep1", null))
++        assertTrue(target.getBoolean(MinusPodLegacyPrefsMigration.MIGRATED_KEY, false))
++
++        // A second run must not re-copy legacy values that changed afterwards.
++        legacy.edit().putString("minuspod_feed_key", "changed").commit()
++        MinusPodLegacyPrefsMigration.migrate(target, legacy)
++        assertEquals("oldkey", target.getString("minuspod_feed_key", null))
++    }
++
++    @Test
++    fun `legacy migration never overwrites user-updated minuspod_prefs values`() {
++        val legacy = FakeSharedPreferences().apply {
++            edit()
++                .putBoolean("minuspod_enabled", true)
++                .putString("minuspod_base_url", "https://old.example.com")
++                .putString("minuspod_feed_key", "oldkey")
++                .commit()
++        }
++        val target = FakeSharedPreferences().apply {
++            edit()
++                .putBoolean("minuspod_enabled", false)
++                .putString("minuspod_base_url", "https://new.example.com")
++                .commit()
++        }
++
++        MinusPodLegacyPrefsMigration.migrate(target, legacy)
++
++        assertFalse(target.getBoolean("minuspod_enabled", true))
++        assertEquals("https://new.example.com", target.getString("minuspod_base_url", null))
++        assertNull(target.getString("minuspod_feed_key", null))
++        assertTrue(target.getBoolean(MinusPodLegacyPrefsMigration.MIGRATED_KEY, false))
++    }
++
++    @Test
++    fun `legacy migration records completion when no legacy MinusPod keys exist`() {
++        val legacy = FakeSharedPreferences().apply {
++            edit().putString("llm_api_key", "unrelated").commit()
++        }
++        val target = FakeSharedPreferences()
++
++        MinusPodLegacyPrefsMigration.migrate(target, legacy)
++
++        assertTrue(target.getBoolean(MinusPodLegacyPrefsMigration.MIGRATED_KEY, false))
++        assertFalse(target.contains("minuspod_enabled"))
++        assertFalse(target.contains("minuspod_base_url"))
++    }
++
+     @Test
+     fun `changes flow increments for every mutation`() {
+         assertEquals(0L, preferences.changes.value)
+-- 
+2.56.1.windows.1
+

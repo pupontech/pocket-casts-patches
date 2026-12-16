@@ -2,11 +2,13 @@
 
 ## MinusPod audio
 
-On a phone, open **Settings → Playback → Ad skipping** and enable **MinusPod ad-free audio**. Enter the base URL advertised by your MinusPod server and your feed key. **Test MinusPod connection** checks that the app can reach the feed. Play a processed episode and look for the **MinusPod** status in the player. The source series accepts HTTPS and allows HTTP for recognized local or private hosts.
+MinusPod is a standalone series (`patches/minuspod/`) that supplies pre-cut ad-free audio without any local ad-skipping code. On a phone, open **Settings → Playback → MinusPod** and enter the base URL advertised by your MinusPod server and your feed key. **Test MinusPod connection** checks that the app can reach the feed. Play a processed episode and look for the **MinusPod** status in the player. The source series accepts HTTPS and allows HTTP for recognized local or private hosts.
 
 The app keeps the Pocket Casts episode and selects the audio source when you stream or start a new download. The resolver finds the feed item, preserves the enclosure MIME type, and probes the audio with a ranged GET. The MinusPod media URL must stay on the configured origin. A missing item, an unavailable enclosure, or a rejected redirect leaves the publisher path in use. After playback starts, a MinusPod stream that fails with a media I/O error gets one publisher retry.
 
-A completed MinusPod download has a `<episode-uuid>.minuspod.<ext>` filename. That marker survives app restarts and storage moves and lets the player keep using the cut timeline offline. The app bypasses its local ad classifiers and speech recognition for MinusPod audio, and suppresses publisher chapter times and ad markers. A publisher download already on the phone keeps its original audio until you delete it and download it again. A resume point or bookmark may land at a different place when you switch timelines.
+A completed MinusPod download has a `<episode-uuid>.minuspod.<ext>` filename. That marker survives app restarts and storage moves and lets the player keep using the cut timeline offline. MinusPod also provides its own transcripts and chapters, cached offline, without changing publisher chapters or the publisher transcript path. A publisher download already on the phone keeps its original audio until you delete it and download it again. A resume point or bookmark may land at a different place when you switch timelines.
+
+When both the ad-skipping and MinusPod series are selected, the integration series (`patches/integration/`) suppresses the local ad classifiers for MinusPod cut audio and marks the scan source as `MINUS_POD`, so MinusPod audio bypasses local ad analysis. It also migrates the legacy MinusPod preferences into the standalone settings.
 
 ## Publisher audio
 
