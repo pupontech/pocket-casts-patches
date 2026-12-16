@@ -38,7 +38,13 @@ jobs:
 
       - name: Apply patches
         working-directory: upstream
-        run: bash ../apply.sh "${{ matrix.mode }}"
+        env:
+          MODE: ${{ matrix.mode }}
+        run: |
+          git config user.name "Patch Compat Bot"
+          git config user.email "patch-compat-bot@users.noreply.github.com"
+          read -ra args <<< "$MODE"
+          bash ../apply.sh "${args[@]}"
 
       - name: Verify clean diff
         working-directory: upstream
@@ -80,6 +86,8 @@ jobs:
         working-directory: upstream-main
         continue-on-error: true
         run: |
+          git config user.name "Patch Compat Bot"
+          git config user.email "patch-compat-bot@users.noreply.github.com"
           report="/tmp/compat-report.md"
           echo "## Upstream main compatibility" > "$report"
           echo "" >> "$report"
