@@ -1,5 +1,7 @@
 # Pocket Casts Android patches
 
+[![Patch compatibility check](https://github.com/pupontech/pocket-casts-patches/actions/workflows/patch-compat-check.yml/badge.svg)](https://github.com/pupontech/pocket-casts-patches/actions/workflows/patch-compat-check.yml)
+
 Apply an E-Ink theme, local ad skipping, and standalone MinusPod audio to a clean Pocket Casts Android checkout. Each series applies on its own; a fourth integration series wires ad skipping and MinusPod together when you select both.
 
 This is an unofficial patch set. I vibe-coded all the changes in it with AI coding agents. The patches are here so you can read the changes, apply the ones you want, and build your own APK.
@@ -10,6 +12,18 @@ This is an unofficial patch set. I vibe-coded all the changes in it with AI codi
 | [Ad skipping](patches/ad-skipping) | Local analysis and optional classifiers with playback controls and status. Pure local ad skipping; no MinusPod code or strings. |
 | [MinusPod](patches/minuspod) | Standalone MinusPod audio streaming and downloads, transcripts, chapters, offline caching, and its own settings and strings. Pure MinusPod; no ad-skipping code. |
 | [Integration](patches/integration) | Glue applied only when both ad skipping and MinusPod are selected, so the two series cooperate. |
+
+## Standalone MinusPod quick-start
+
+`patches/minuspod/` is fully standalone: zero ad-skipping or E-Ink dependencies. To build an APK with only MinusPod, clone both repositories, start a branch at the pinned base, and apply the single series:
+
+```bash
+git clone https://github.com/pupontech/pocket-casts-patches.git && git clone https://github.com/Automattic/pocket-casts-android.git
+cd pocket-casts-android && git switch -c local/minuspod "$(cat ../pocket-casts-patches/UPSTREAM_BASE)"
+bash ../pocket-casts-patches/apply.sh minuspod
+```
+
+Then [build the APK](#build-your-own-apk) and enter your server's base URL and feed key in **Settings → Playback → MinusPod** ([MinusPod audio](docs/playback-and-models.md#minuspod-audio)). The server itself lives at [MinusPod](https://github.com/pupontech/MinusPod).
 
 ## Apply the patches
 
@@ -59,7 +73,12 @@ The default self-built APK has no Google sign-in client ID, so **Continue with G
 
 ## Upstream compatibility
 
-The [patch compatibility workflow](.github/workflows/patch-compat-check.yml) replays all seven combinations on the pinned base on every push and pull request, and weekly. A diagnostic job also tries each series against the latest `Automattic/pocket-casts-android` `main` and reports a compatibility table. See [the change log](CHANGELOG.md) for what was verified.
+The [patch compatibility workflow](.github/workflows/patch-compat-check.yml) runs two jobs on every push, pull request, and weekly schedule:
+
+- **Replay on pinned base** replays all seven combinations (`e-ink`, `ad-skipping`, `minuspod`, `both`, `e-ink minuspod`, `ad-skipping minuspod`, `all`) against the commit in [UPSTREAM_BASE](UPSTREAM_BASE) and asserts a clean `git diff --check` plus series isolation.
+- **Compatibility with upstream main (diagnostic)** replays each series against the latest `Automattic/pocket-casts-android` `main` and writes a compatibility table to the run summary.
+
+See [the change log](CHANGELOG.md) for what was verified.
 
 ## Give this to a coding agent
 

@@ -49,7 +49,7 @@ The four series live in separate directories and must stay independently applica
 
 - `patches/e-ink/` — the standalone E-Ink theme.
 - `patches/ad-skipping/` — local ad skipping only. No MinusPod code, strings, or settings.
-- `patches/minuspod/` — standalone MinusPod streaming, downloads, transcripts, chapters, and offline caching. No ad-skipping code.
+- `patches/minuspod/` — standalone MinusPod streaming, downloads, transcripts, chapters, and offline caching for the [MinusPod](https://github.com/pupontech/MinusPod) server. No ad-skipping code.
 - `patches/integration/` — cross-feature glue applied only when both `ad-skipping` and `minuspod` are selected.
 
 When porting to a newer upstream revision, first reproduce the pinned tree. Start another clean worktree at the requested revision and run `bash apply.sh --skip-base-check` with each selection. Resolve conflicts against the newer upstream behavior. Save each feature as its own ordered series. Keep the pinned series available through the Git tag until the replacement passes the checks in step 4.
@@ -78,7 +78,7 @@ Use `-N` so subjects stay plain `[PATCH]` lines rather than `[PATCH n/m]`. Compa
 
 ## 4. Verify what a fresh checkout can do
 
-Run `apply.sh` on separate clean worktrees for all seven selections: `e-ink`, `ad-skipping`, `minuspod`, `both`, `e-ink minuspod`, `ad-skipping minuspod`, and `all`. Each should finish with no pending `git am` and a clean `git diff --check`. Confirm the standalone `ad-skipping` tree has no MinusPod references under `modules/` and the standalone `minuspod` tree has no ad-skipping references under `modules/`.
+Run `apply.sh` on separate clean worktrees for all seven selections: `e-ink`, `ad-skipping`, `minuspod`, `both`, `e-ink minuspod`, `ad-skipping minuspod`, and `all`. Each should finish with no pending `git am` and a clean `git diff --check`. Confirm the standalone `ad-skipping` tree has no MinusPod references under `modules/` and the standalone `minuspod` tree has no ad-skipping references under `modules/`. The [patch compatibility workflow](../.github/workflows/patch-compat-check.yml) automates this replay on the pinned base plus a weekly diagnostic against upstream `main`.
 
 In the combined Android checkout run the default checks without model assets. Use the matching Windows wrapper in a command shell.
 

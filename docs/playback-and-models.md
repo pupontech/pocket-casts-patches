@@ -2,7 +2,7 @@
 
 ## MinusPod audio
 
-MinusPod is a standalone series (`patches/minuspod/`) that supplies pre-cut ad-free audio without any local ad-skipping code. On a phone, open **Settings → Playback → MinusPod** and enter the base URL advertised by your MinusPod server and your feed key. **Test MinusPod connection** checks that the app can reach the feed. Play a processed episode and look for the **MinusPod** status in the player. The source series accepts HTTPS and allows HTTP for recognized local or private hosts.
+MinusPod is a standalone series (`patches/minuspod/`) for the [MinusPod server](https://github.com/pupontech/MinusPod) that supplies pre-cut ad-free audio without any local ad-skipping code. On a phone, open **Settings → Playback → MinusPod** and enter the base URL advertised by your MinusPod server and your feed key. **Test MinusPod connection** checks that the app can reach the feed. Play a processed episode and look for the **MinusPod** status in the player. The source series accepts HTTPS and allows HTTP for recognized local or private hosts.
 
 The app keeps the Pocket Casts episode and selects the audio source when you stream or start a new download. The resolver finds the feed item, preserves the enclosure MIME type, and probes the audio with a ranged GET. The MinusPod media URL must stay on the configured origin. A missing item, an unavailable enclosure, or a rejected redirect leaves the publisher path in use. After playback starts, a MinusPod stream that fails with a media I/O error gets one publisher retry.
 
