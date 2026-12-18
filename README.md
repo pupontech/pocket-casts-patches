@@ -55,7 +55,7 @@ Start each selection from the pinned base. If Git stops on a conflict, inspect i
 
 ## Build your own APK
 
-Open the patched Android checkout in Android Studio and install the SDK components it requests. Use the project's Gradle wrapper to build `debugProd`, the variant that connects to Pocket Casts' production servers. [Upstream Android build instructions](https://github.com/Automattic/pocket-casts-android/blob/b78c246fb2d0484b8aa0859cd98d508f41f9f91b/README.md#build-instructions)
+Open the patched Android checkout in Android Studio and install the SDK components it requests. Use the project's Gradle wrapper to build `debugProd`, the variant that connects to Pocket Casts' production servers. [Upstream Android build instructions](https://github.com/Automattic/pocket-casts-android/blob/9df541582703d5ea2287551ae8a8da966ae38094/README.md#build-instructions)
 
 ```bash
 ./gradlew :app:assembleDebugProd

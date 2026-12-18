@@ -23518,12 +23518,12 @@ index 0000000000000000000000000000000000000000..afe2601ef8f7439775c5d260fd6fb150
 +>¢_>d>Z>ÈT>k«>“\>Ž÷>®(>GÇ>¥B>“Î>;5>?¥>Tï>u>Æò>CM>‰£>æ>ß&>„K>ÆS>­6>V(>C5>Ín>r”>ŽÞ>ü>$B>A>†1>í!>ù>7ä>«³>^¯>«>î³>]¾>ÿÑ>Æ¥>l>ß3>+õ>Ï×>ÙÆ>“­>N›>ã“>‹¨>Gß>Œ>t%>é)>E%>«	>ƒÙ>‘>N>¤>Æä>ôó>©#>»’>¬–>
 \ No newline at end of file
 diff --git a/modules/services/utils/src/main/java/au/com/shiftyjelly/pocketcasts/utils/featureflag/Feature.kt b/modules/services/utils/src/main/java/au/com/shiftyjelly/pocketcasts/utils/featureflag/Feature.kt
-index e74f48e3e4723879c1b2700ac7576cb4b24160d3..0d0c4280594e39f8ecb1ccd4932fbe06e6b9b1cf 100644
+index ede697f1b7f70cb30e3c0bec2a6015b6df57edd3..2cb571ba813390ae9ad7f1f25fea71740453c706 100644
 --- a/modules/services/utils/src/main/java/au/com/shiftyjelly/pocketcasts/utils/featureflag/Feature.kt
 +++ b/modules/services/utils/src/main/java/au/com/shiftyjelly/pocketcasts/utils/featureflag/Feature.kt
-@@ -414,6 +414,15 @@ enum class Feature(
+@@ -423,6 +423,15 @@
          hasDevToggle = true,
-         addedOn = LocalDate.parse("2026-11-11"),
+         addedOn = LocalDate.parse("2026-12-10"),
      ),
 +    LOCAL_DOWNLOAD_AD_SKIP(
 +        key = "local_download_ad_skip",
@@ -23537,6 +23537,7 @@ index e74f48e3e4723879c1b2700ac7576cb4b24160d3..0d0c4280594e39f8ecb1ccd4932fbe06
  
      // Playback 2026, the yearly listening recap. Also the remote kill switch: turning it off hides every entry point.
      PLAYBACK_2026(
+
 diff --git a/scripts/ad_classifier/__init__.py b/scripts/ad_classifier/__init__.py
 new file mode 100644
 index 0000000000000000000000000000000000000000..1153b5f9d0d886afd583f19c99230886f2904483

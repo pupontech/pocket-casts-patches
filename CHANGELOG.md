@@ -1,5 +1,9 @@
 # Patch changes
 
+## 2026-12-18
+
+- Updated the pinned upstream base to `9df54158` and refreshed the ad-skipping `Feature.kt` context for the upstream `MEDIA_ACTION_BOOKMARK` flag, so the patch series stays clean on current upstream `main`.
+
 ## 2026-12-16
 
 - Split the patch set into three independently applicable series: `patches/e-ink/`, `patches/ad-skipping/`, and `patches/minuspod/`, plus the optional `patches/integration/` glue that is applied only when both `ad-skipping` and `minuspod` are selected.
